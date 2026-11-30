@@ -1037,7 +1037,7 @@ QWidget *smartweather::buildEmployesPage()
     fl->addStretch();
 
     auto *formCard = makeCard(formW, "Fiche employé");
-    formCard->setFixedWidth(370);
+    formCard->setFixedWidth(315);
 
     m_critere = new QComboBox;
     m_critere->addItems({"Tous", "Nom", "Prénom", "Poste", "Structure", "Gouvernorat", "ID", "Email", "Statut"});
@@ -1061,35 +1061,35 @@ QWidget *smartweather::buildEmployesPage()
     m_lblNbResultats = new QLabel("Chargement des effectifs...");
     m_lblNbResultats->setStyleSheet("background-color: #E0F2FE; color: #0284C7; font-weight: bold; font-size: 10pt; padding: 5px 14px; border-radius: 12px; border: 1px solid #BAE6FD;");
 
-    auto *btnPlanning = new QPushButton("📅 Planning 24h Auto");
+    auto *btnPlanning = new QPushButton("📅 Planning 24h");
     btnPlanning->setObjectName("innovant");
     btnPlanning->setToolTip("Génération automatique du planning des gardes 24h/24 équilibré sur 14 jours");
 
-    auto *btnAffectation = new QPushButton("⚡ Affectation Auto Tech");
+    auto *btnAffectation = new QPushButton("⚡ Affectation");
     btnAffectation->setObjectName("innovant");
     btnAffectation->setToolTip("Affectation intelligente automatique des techniciens selon alertes et proximité");
 
-    auto *btnBadge = new QPushButton("🪪 Badge QR Sécurisé");
+    auto *btnBadge = new QPushButton("🪪 Badge QR");
     btnBadge->setObjectName("innovant");
     btnBadge->setToolTip("Génération du badge professionnel officiel avec QR Code natif");
 
-    auto *btnAttestation = new QPushButton("📜 Attestation de Travail");
+    auto *btnAttestation = new QPushButton("📜 Attestation");
     btnAttestation->setObjectName("innovant");
     btnAttestation->setToolTip("Délivrer une attestation de travail officielle certifiée avec QR Code");
 
-    auto *btnPdf = new QPushButton("📄 Fiche / Registre PDF");
+    auto *btnPdf = new QPushButton("📄 Registre PDF");
     btnPdf->setObjectName("secondary");
     btnPdf->setToolTip("Exporter le registre officiel complet ou la fiche individuelle en PDF A4");
 
-    auto *btnCsv = new QPushButton("📊 Export Excel (CSV)");
+    auto *btnCsv = new QPushButton("📊 Excel CSV");
     btnCsv->setObjectName("secondary");
     btnCsv->setToolTip("Exporter les données des agents au format CSV / Excel");
 
-    auto *btnStats = new QPushButton("📈 Statistiques RH");
+    auto *btnStats = new QPushButton("📈 Statistiques");
     btnStats->setObjectName("secondary");
     btnStats->setToolTip("Consulter le tableau de bord des indicateurs RH");
 
-    auto *btnLogs = new QPushButton("📋 Journal d'Audit RH");
+    auto *btnLogs = new QPushButton("📋 Journal RH");
     btnLogs->setObjectName("secondary");
     btnLogs->setToolTip("Consulter l'historique complet et la traçabilité des opérations RH");
 
@@ -1259,20 +1259,20 @@ void smartweather::appliquerStyle()
         "QPushButton:disabled { background-color:#E2E8F0; color:#94A3B8; }"
         "QPushButton#danger { background-color:#EF4444; color:#FFFFFF; }"
         "QPushButton#danger:hover { background-color:#DC2626; }"
-        "QPushButton#secondary { background-color:#F8FAFC; color:#334155; border:1.5px solid #CBD5E1; font-weight:bold; font-size:9.5pt; padding:8px 14px; }"
+        "QPushButton#secondary { background-color:#F8FAFC; color:#334155; border:1.5px solid #CBD5E1; font-weight:bold; font-size:9pt; padding:6px 10px; border-radius:6px; }"
         "QPushButton#secondary:hover { background-color:#E2E8F0; border-color:#94A3B8; color:#0F172A; }"
-        "QPushButton#innovant { background:qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #0D9488, stop:1 #0F766E); color:#FFFFFF; border:1px solid #0F766E; font-weight:bold; font-size:9.5pt; padding:8px 14px; border-radius:8px; }"
+        "QPushButton#innovant { background:qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #0D9488, stop:1 #0F766E); color:#FFFFFF; border:1px solid #0F766E; font-weight:bold; font-size:9pt; padding:6px 10px; border-radius:6px; }"
         "QPushButton#innovant:hover { background-color:#115E59; border-color:#134E4A; }"
         "QPushButton#btnLogin { padding:13px; font-size:12pt; background-color:#0284C7; color:white; }"
 
         /* Règles forcées pour garantir la visibilité à l'intérieur des cartes */
-        "QFrame#card QPushButton { background-color:#0284C7; color:#FFFFFF; font-weight:bold; border-radius:8px; padding:8px 14px; }"
+        "QFrame#card QPushButton { background-color:#0284C7; color:#FFFFFF; font-weight:bold; border-radius:6px; padding:6px 10px; }"
         "QFrame#card QPushButton:hover { background-color:#0369A1; }"
         "QFrame#card QPushButton#danger { background-color:#EF4444; color:#FFFFFF; }"
         "QFrame#card QPushButton#danger:hover { background-color:#DC2626; }"
-        "QFrame#card QPushButton#secondary { background-color:#F8FAFC; color:#334155; border:1.5px solid #CBD5E1; font-weight:bold; font-size:9.5pt; padding:8px 14px; }"
+        "QFrame#card QPushButton#secondary { background-color:#F8FAFC; color:#334155; border:1.5px solid #CBD5E1; font-weight:bold; font-size:9pt; padding:6px 10px; border-radius:6px; }"
         "QFrame#card QPushButton#secondary:hover { background-color:#E2E8F0; border-color:#94A3B8; color:#0F172A; }"
-        "QFrame#card QPushButton#innovant { background:qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #0D9488, stop:1 #0F766E); color:#FFFFFF; border:1px solid #0F766E; font-weight:bold; font-size:9.5pt; padding:8px 14px; border-radius:8px; }"
+        "QFrame#card QPushButton#innovant { background:qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #0D9488, stop:1 #0F766E); color:#FFFFFF; border:1px solid #0F766E; font-weight:bold; font-size:9pt; padding:6px 10px; border-radius:6px; }"
         "QFrame#card QPushButton#innovant:hover { background-color:#115E59; border-color:#134E4A; }"
 
         "QTableView { background:white; alternate-background-color:#F8FAFC; border:none;"
@@ -1402,7 +1402,8 @@ void smartweather::ajouter()
               m_statut->currentText(),
               m_horaire->currentText());
 
-    if (e.ajouter()) {
+    QString msgErr;
+    if (e.ajouter(&msgErr)) {
         Employe::logAction("Ajout Employé", QString("Création de l'employé #%1 (%2 %3, %4)").arg(id, e.getNom(), e.getPrenom(), e.getPoste()), m_user);
         QMessageBox::information(this, "Succès - Ajout Employé",
                                  QString("L'employé #%1 (%2 %3) a été ajouté avec succès.")
@@ -1411,7 +1412,8 @@ void smartweather::ajouter()
         charger();
         rafraichirDashboard();
     } else {
-        erreur("Erreur technique lors de l'ajout de l'employé dans la base.");
+        QString detail = msgErr.trimmed().isEmpty() ? "" : QString("\n\nDétail technique : %1").arg(msgErr);
+        erreur(QString("Erreur technique lors de l'ajout de l'employé dans la base.%1").arg(detail));
     }
 }
 
@@ -1434,7 +1436,8 @@ void smartweather::modifier()
               m_statut->currentText(),
               m_horaire->currentText());
 
-    if (e.modifier()) {
+    QString msgErr;
+    if (e.modifier(&msgErr)) {
         Employe::logAction("Modification Employé", QString("Mise à jour de l'employé #%1 (%2 %3)").arg(m_idCourant, e.getNom(), e.getPrenom()), m_user);
         QMessageBox::information(this, "Succès - Modification",
                                  QString("Les informations de l'employé #%1 ont été mises à jour avec succès.")
@@ -1442,7 +1445,8 @@ void smartweather::modifier()
         charger();
         rafraichirDashboard();
     } else {
-        erreur("Erreur lors de la modification des données de l'employé.");
+        QString detail = msgErr.trimmed().isEmpty() ? "" : QString("\n\nDétail technique : %1").arg(msgErr);
+        erreur(QString("Erreur lors de la modification des données de l'employé.%1").arg(detail));
     }
 }
 

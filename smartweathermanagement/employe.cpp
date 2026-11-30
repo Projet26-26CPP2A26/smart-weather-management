@@ -39,7 +39,7 @@ Employe::Employe(QString id, QString nom, QString prenom, QString email, QString
     this->type_horaire = horaire;
 }
 
-bool Employe::ajouter() {
+bool Employe::ajouter(QString *msgErreur) {
     QSqlQuery query;
     query.prepare("INSERT INTO Employe (ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire) "
                   "VALUES (:id, :nom, :prenom, :email, :poste, :structure, :gouvernorat, :date_recrutement, :statut, :type_horaire)");
@@ -51,16 +51,38 @@ bool Employe::ajouter() {
     query.bindValue(":poste", poste);
     query.bindValue(":structure", structure);
     query.bindValue(":gouvernorat", gouvernorat);
-    query.bindValue(":date_recrutement", date_recrutement.toString("yyyy-MM-dd"));
+    query.bindValue(":date_recrutement", date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
     query.bindValue(":statut", statut);
     query.bindValue(":type_horaire", type_horaire);
 
-    if(query.exec()) {
+    if (query.exec()) {
         return true;
-    } else {
-        qDebug() << "Erreur d'ajout Employe :" << query.lastError().text();
-        return false;
     }
+
+    // Fallback avec paramètres positionnels (?) pour les pilotes ODBC Oracle sous Windows
+    QSqlQuery qFallback;
+    qFallback.prepare("INSERT INTO Employe (ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    qFallback.addBindValue(id_employe);
+    qFallback.addBindValue(nom);
+    qFallback.addBindValue(prenom);
+    qFallback.addBindValue(email);
+    qFallback.addBindValue(poste);
+    qFallback.addBindValue(structure);
+    qFallback.addBindValue(gouvernorat);
+    qFallback.addBindValue(date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
+    qFallback.addBindValue(statut);
+    qFallback.addBindValue(type_horaire);
+
+    if (qFallback.exec()) {
+        return true;
+    }
+
+    QString err = query.lastError().text();
+    if (err.trimmed().isEmpty()) err = qFallback.lastError().text();
+    qWarning() << "Erreur d'ajout Employe :" << err;
+    if (msgErreur) *msgErreur = err;
+    return false;
 }
 
 QSqlQueryModel* Employe::afficher() {
@@ -94,7 +116,7 @@ bool Employe::supprimer(QString id) {
     }
 }
 
-bool Employe::modifier() {
+bool Employe::modifier(QString *msgErreur) {
     QSqlQuery query;
     query.prepare("UPDATE Employe SET Nom = :nom, Prenom = :prenom, Email = :email, Poste = :poste, "
                   "Structure = :structure, Gouvernorat = :gouvernorat, Date_Recrutement = :date_recrutement, "
@@ -107,16 +129,39 @@ bool Employe::modifier() {
     query.bindValue(":poste", poste);
     query.bindValue(":structure", structure);
     query.bindValue(":gouvernorat", gouvernorat);
-    query.bindValue(":date_recrutement", date_recrutement.toString("yyyy-MM-dd"));
+    query.bindValue(":date_recrutement", date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
     query.bindValue(":statut", statut);
     query.bindValue(":type_horaire", type_horaire);
 
-    if(query.exec()) {
+    if (query.exec()) {
         return true;
-    } else {
-        qDebug() << "Erreur de modification Employe :" << query.lastError().text();
-        return false;
     }
+
+    // Fallback avec paramètres positionnels (?) pour les pilotes ODBC Oracle sous Windows
+    QSqlQuery qFallback;
+    qFallback.prepare("UPDATE Employe SET Nom = ?, Prenom = ?, Email = ?, Poste = ?, "
+                      "Structure = ?, Gouvernorat = ?, Date_Recrutement = ?, "
+                      "Statut = ?, Type_Horaire = ? WHERE ID_Employe = ?");
+    qFallback.addBindValue(nom);
+    qFallback.addBindValue(prenom);
+    qFallback.addBindValue(email);
+    qFallback.addBindValue(poste);
+    qFallback.addBindValue(structure);
+    qFallback.addBindValue(gouvernorat);
+    qFallback.addBindValue(date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
+    qFallback.addBindValue(statut);
+    qFallback.addBindValue(type_horaire);
+    qFallback.addBindValue(id_employe);
+
+    if (qFallback.exec()) {
+        return true;
+    }
+
+    QString err = query.lastError().text();
+    if (err.trimmed().isEmpty()) err = qFallback.lastError().text();
+    qWarning() << "Erreur de modification Employe :" << err;
+    if (msgErreur) *msgErreur = err;
+    return false;
 }
 
 bool Employe::archiver(QString id) {

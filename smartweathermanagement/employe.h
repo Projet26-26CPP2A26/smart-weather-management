@@ -50,10 +50,10 @@ public:
     void setTypeHoraire(QString th) { type_horaire = th; }
 
     // Méthodes CRUD
-    bool ajouter();
+    bool ajouter(QString *msgErreur = nullptr);
     QSqlQueryModel* afficher();
     bool supprimer(QString id);
-    bool modifier();
+    bool modifier(QString *msgErreur = nullptr);
     static bool archiver(QString id);
 
     // Méthodes Métier (Exports & Rapports)
