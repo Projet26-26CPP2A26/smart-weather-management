@@ -1,5 +1,6 @@
 #include "employe.h"
 #include "qrcodegen.hpp"
+#include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QDebug>
@@ -39,27 +40,45 @@ Employe::Employe(QString id, QString nom, QString prenom, QString email, QString
     this->type_horaire = horaire;
 }
 
-bool Employe::ajouter(QString *msgErreur) {
-    QSqlQuery query;
-    query.prepare("INSERT INTO Employe (ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire) "
-                  "VALUES (:id, :nom, :prenom, :email, :poste, :structure, :gouvernorat, :date_recrutement, :statut, :type_horaire)");
+static QString formatDateAffichage(const QVariant &v) {
+    if (v.toDate().isValid()) {
+        return v.toDate().toString("dd/MM/yyyy");
+    }
+    const QString s = v.toString().trimmed();
+    QDate d = QDate::fromString(s.left(10), "yyyy-MM-dd");
+    if (!d.isValid()) d = QDate::fromString(s.left(10), "dd/MM/yyyy");
+    return d.isValid() ? d.toString("dd/MM/yyyy") : s;
+}
 
-    query.bindValue(":id", id_employe);
-    query.bindValue(":nom", nom);
-    query.bindValue(":prenom", prenom);
-    query.bindValue(":email", email);
-    query.bindValue(":poste", poste);
-    query.bindValue(":structure", structure);
-    query.bindValue(":gouvernorat", gouvernorat);
-    query.bindValue(":date_recrutement", date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
-    query.bindValue(":statut", statut);
-    query.bindValue(":type_horaire", type_horaire);
+bool Employe::ajouter(QString *msgErreur) {
+    const QDate d = date_recrutement.isValid() ? date_recrutement : QDate::currentDate();
+    const QString dateIso = d.toString("yyyy-MM-dd");
+    const bool isOracle = QSqlDatabase::database().driverName().contains("ODBC", Qt::CaseInsensitive);
+
+    QSqlQuery query;
+    if (isOracle) {
+        query.prepare("INSERT INTO Employe (ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, TO_DATE(?, 'YYYY-MM-DD'), ?, ?)");
+    } else {
+        query.prepare("INSERT INTO Employe (ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    }
+    query.addBindValue(id_employe);
+    query.addBindValue(nom);
+    query.addBindValue(prenom);
+    query.addBindValue(email);
+    query.addBindValue(poste);
+    query.addBindValue(structure);
+    query.addBindValue(gouvernorat);
+    query.addBindValue(dateIso);
+    query.addBindValue(statut);
+    query.addBindValue(type_horaire);
 
     if (query.exec()) {
         return true;
     }
 
-    // Fallback avec paramètres positionnels (?) pour les pilotes ODBC Oracle sous Windows
+    // Fallback si colonne Oracle VARCHAR2 ou format local dd/MM/yyyy
     QSqlQuery qFallback;
     qFallback.prepare("INSERT INTO Employe (ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire) "
                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -70,7 +89,7 @@ bool Employe::ajouter(QString *msgErreur) {
     qFallback.addBindValue(poste);
     qFallback.addBindValue(structure);
     qFallback.addBindValue(gouvernorat);
-    qFallback.addBindValue(date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
+    qFallback.addBindValue(isOracle ? d.toString("dd/MM/yyyy") : dateIso);
     qFallback.addBindValue(statut);
     qFallback.addBindValue(type_horaire);
 
@@ -105,8 +124,8 @@ QSqlQueryModel* Employe::afficher() {
 
 bool Employe::supprimer(QString id) {
     QSqlQuery query;
-    query.prepare("DELETE FROM Employe WHERE ID_Employe = :id");
-    query.bindValue(":id", id);
+    query.prepare("DELETE FROM Employe WHERE ID_Employe = ?");
+    query.addBindValue(id);
 
     if(query.exec()) {
         return true;
@@ -117,27 +136,36 @@ bool Employe::supprimer(QString id) {
 }
 
 bool Employe::modifier(QString *msgErreur) {
-    QSqlQuery query;
-    query.prepare("UPDATE Employe SET Nom = :nom, Prenom = :prenom, Email = :email, Poste = :poste, "
-                  "Structure = :structure, Gouvernorat = :gouvernorat, Date_Recrutement = :date_recrutement, "
-                  "Statut = :statut, Type_Horaire = :type_horaire WHERE ID_Employe = :id");
+    const QDate d = date_recrutement.isValid() ? date_recrutement : QDate::currentDate();
+    const QString dateIso = d.toString("yyyy-MM-dd");
+    const bool isOracle = QSqlDatabase::database().driverName().contains("ODBC", Qt::CaseInsensitive);
 
-    query.bindValue(":id", id_employe);
-    query.bindValue(":nom", nom);
-    query.bindValue(":prenom", prenom);
-    query.bindValue(":email", email);
-    query.bindValue(":poste", poste);
-    query.bindValue(":structure", structure);
-    query.bindValue(":gouvernorat", gouvernorat);
-    query.bindValue(":date_recrutement", date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
-    query.bindValue(":statut", statut);
-    query.bindValue(":type_horaire", type_horaire);
+    QSqlQuery query;
+    if (isOracle) {
+        query.prepare("UPDATE Employe SET Nom = ?, Prenom = ?, Email = ?, Poste = ?, "
+                      "Structure = ?, Gouvernorat = ?, Date_Recrutement = TO_DATE(?, 'YYYY-MM-DD'), "
+                      "Statut = ?, Type_Horaire = ? WHERE ID_Employe = ?");
+    } else {
+        query.prepare("UPDATE Employe SET Nom = ?, Prenom = ?, Email = ?, Poste = ?, "
+                      "Structure = ?, Gouvernorat = ?, Date_Recrutement = ?, "
+                      "Statut = ?, Type_Horaire = ? WHERE ID_Employe = ?");
+    }
+    query.addBindValue(nom);
+    query.addBindValue(prenom);
+    query.addBindValue(email);
+    query.addBindValue(poste);
+    query.addBindValue(structure);
+    query.addBindValue(gouvernorat);
+    query.addBindValue(dateIso);
+    query.addBindValue(statut);
+    query.addBindValue(type_horaire);
+    query.addBindValue(id_employe);
 
     if (query.exec()) {
         return true;
     }
 
-    // Fallback avec paramètres positionnels (?) pour les pilotes ODBC Oracle sous Windows
+    // Fallback si colonne Oracle VARCHAR2 ou format local dd/MM/yyyy
     QSqlQuery qFallback;
     qFallback.prepare("UPDATE Employe SET Nom = ?, Prenom = ?, Email = ?, Poste = ?, "
                       "Structure = ?, Gouvernorat = ?, Date_Recrutement = ?, "
@@ -148,7 +176,7 @@ bool Employe::modifier(QString *msgErreur) {
     qFallback.addBindValue(poste);
     qFallback.addBindValue(structure);
     qFallback.addBindValue(gouvernorat);
-    qFallback.addBindValue(date_recrutement.isValid() ? date_recrutement.toString("yyyy-MM-dd") : QDate::currentDate().toString("yyyy-MM-dd"));
+    qFallback.addBindValue(isOracle ? d.toString("dd/MM/yyyy") : dateIso);
     qFallback.addBindValue(statut);
     qFallback.addBindValue(type_horaire);
     qFallback.addBindValue(id_employe);
@@ -166,8 +194,8 @@ bool Employe::modifier(QString *msgErreur) {
 
 bool Employe::archiver(QString id) {
     QSqlQuery query;
-    query.prepare("UPDATE Employe SET Statut = 'Archivé' WHERE ID_Employe = :id");
-    query.bindValue(":id", id);
+    query.prepare("UPDATE Employe SET Statut = 'Archivé' WHERE ID_Employe = ?");
+    query.addBindValue(id);
     if(query.exec()) {
         return true;
     } else {
@@ -255,7 +283,7 @@ bool Employe::exporterListePDF(const QString &cheminFichier, const QString &edit
         html += QString("<td>%1</td>").arg(q.value(4).toString());
         html += QString("<td>%1</td>").arg(q.value(5).toString());
         html += QString("<td>%1</td>").arg(q.value(6).toString());
-        html += QString("<td>%1</td>").arg(q.value(7).toString());
+        html += QString("<td>%1</td>").arg(formatDateAffichage(q.value(7)));
         html += QString("<td><span class='%1'>%2</span></td>").arg(badgeClass, statut);
         html += QString("<td>%1</td>").arg(horaireHtml);
         html += "</tr>";
@@ -298,7 +326,7 @@ bool Employe::exporterFichePDF(const QString &id, const QString &cheminFichier, 
     QString poste = q.value(4).toString();
     QString structure = q.value(5).toString();
     QString gouv = q.value(6).toString();
-    QString dateRecrut = q.value(7).toString();
+    QString dateRecrut = formatDateAffichage(q.value(7));
     QString statut = q.value(8).toString();
     QString horaire = q.value(9).toString();
 
@@ -399,7 +427,7 @@ bool Employe::exporterAttestationPDF(const QString &id, const QString &cheminFic
     QString poste = q.value(4).toString();
     QString structure = q.value(5).toString();
     QString gouv = q.value(6).toString();
-    QString dateRecrut = q.value(7).toString();
+    QString dateRecrut = formatDateAffichage(q.value(7));
     QString statut = q.value(8).toString();
     QString horaire = q.value(9).toString();
 
@@ -621,7 +649,7 @@ QImage Employe::genererBadgeImage(const QString &id) {
     QString poste = q.value(4).toString();
     QString structure = q.value(5).toString();
     QString gouv = q.value(6).toString();
-    QString dateRecrut = q.value(7).toString();
+    QString dateRecrut = formatDateAffichage(q.value(7));
     QString statut = q.value(8).toString();
     QString horaire = q.value(9).toString();
 
@@ -798,11 +826,11 @@ bool Employe::logAction(const QString &action, const QString &details, const QSt
     }
 
     QSqlQuery q;
-    q.prepare("INSERT INTO historique_rh (date_action, utilisateur, action, details) VALUES (:d, :u, :a, :det)");
-    q.bindValue(":d", QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"));
-    q.bindValue(":u", utilisateur.isEmpty() ? "admin" : utilisateur);
-    q.bindValue(":a", action);
-    q.bindValue(":det", details);
+    q.prepare("INSERT INTO historique_rh (date_action, utilisateur, action, details) VALUES (?, ?, ?, ?)");
+    q.addBindValue(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"));
+    q.addBindValue(utilisateur.isEmpty() ? "admin" : utilisateur);
+    q.addBindValue(action);
+    q.addBindValue(details);
     return q.exec();
 }
 
@@ -818,8 +846,8 @@ QSqlQueryModel* Employe::afficherLogs() {
 
 bool Employe::existe(const QString &id) {
     QSqlQuery query;
-    query.prepare("SELECT COUNT(*) FROM Employe WHERE ID_Employe = :id");
-    query.bindValue(":id", id);
+    query.prepare("SELECT COUNT(*) FROM Employe WHERE ID_Employe = ?");
+    query.addBindValue(id);
     if (query.exec() && query.next()) {
         return query.value(0).toInt() > 0;
     }
@@ -871,13 +899,15 @@ QSqlQueryModel* Employe::rechercher(const QString &texte, const QString &critere
     QString dir = (ordre.toUpper() == "DESC") ? "DESC" : "ASC";
 
     QSqlQuery query;
+    const QString motif = "%" + texte + "%";
     if (critere == "Tous" || critere.isEmpty()) {
         query.prepare(QString("SELECT ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire "
-                              "FROM Employe WHERE (UPPER(Nom) LIKE UPPER(:val) OR UPPER(Prenom) LIKE UPPER(:val) "
-                              "OR UPPER(Email) LIKE UPPER(:val) OR UPPER(Poste) LIKE UPPER(:val) "
-                              "OR UPPER(Gouvernorat) LIKE UPPER(:val) OR UPPER(Structure) LIKE UPPER(:val) "
-                              "OR UPPER(Statut) LIKE UPPER(:val) OR UPPER(ID_Employe) LIKE UPPER(:val)) "
+                              "FROM Employe WHERE (UPPER(Nom) LIKE UPPER(?) OR UPPER(Prenom) LIKE UPPER(?) "
+                              "OR UPPER(Email) LIKE UPPER(?) OR UPPER(Poste) LIKE UPPER(?) "
+                              "OR UPPER(Gouvernorat) LIKE UPPER(?) OR UPPER(Structure) LIKE UPPER(?) "
+                              "OR UPPER(Statut) LIKE UPPER(?) OR UPPER(ID_Employe) LIKE UPPER(?)) "
                               "ORDER BY %1 %2").arg(colTri, dir));
+        for (int i = 0; i < 8; ++i) query.addBindValue(motif);
     } else {
         QString colRecherche = "Nom";
         if (critere == "Prénom") colRecherche = "Prenom";
@@ -889,9 +919,9 @@ QSqlQueryModel* Employe::rechercher(const QString &texte, const QString &critere
         else if (critere == "Statut") colRecherche = "Statut";
 
         query.prepare(QString("SELECT ID_Employe, Nom, Prenom, Email, Poste, Structure, Gouvernorat, Date_Recrutement, Statut, Type_Horaire "
-                              "FROM Employe WHERE UPPER(%1) LIKE UPPER(:val) ORDER BY %2 %3").arg(colRecherche, colTri, dir));
+                              "FROM Employe WHERE UPPER(%1) LIKE UPPER(?) ORDER BY %2 %3").arg(colRecherche, colTri, dir));
+        query.addBindValue(motif);
     }
-    query.bindValue(":val", "%" + texte + "%");
     query.exec();
 
     model->setQuery(std::move(query));

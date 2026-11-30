@@ -20,6 +20,7 @@
 #include <QLineEdit>
 #include <QLinearGradient>
 #include <QLocale>
+#include <QMap>
 #include <QMessageBox>
 #include <QPageLayout>
 #include <QPageSize>
@@ -948,27 +949,47 @@ void smartweather::rafraichirDashboard()
     m_ringSiege->setValue(pct(siege), sur(siege));
     m_ringRegionale->setValue(pct(regionale), sur(regionale));
 
+    auto parseDateVal = [](const QVariant &v) -> QDate {
+        if (v.toDate().isValid()) return v.toDate();
+        const QString s = v.toString().trimmed().left(10);
+        QDate d = QDate::fromString(s, "yyyy-MM-dd");
+        if (!d.isValid()) d = QDate::fromString(s, "dd/MM/yyyy");
+        return d;
+    };
+
+    QMap<QString, int> parAnnee;
+    QSqlQuery qa("SELECT date_recrutement FROM employe WHERE date_recrutement IS NOT NULL");
+    while (qa.next()) {
+        const QDate d = parseDateVal(qa.value(0));
+        if (d.isValid()) parAnnee[QString::number(d.year())] += 1;
+    }
     QVector<QPair<QString, double>> annees;
-    QSqlQuery qa("SELECT SUBSTR(date_recrutement,1,4), COUNT(*) FROM employe "
-                 "WHERE date_recrutement IS NOT NULL GROUP BY SUBSTR(date_recrutement,1,4) "
-                 "ORDER BY SUBSTR(date_recrutement,1,4)");
-    while (qa.next()) annees.append({qa.value(0).toString(), qa.value(1).toDouble()});
+    for (auto it = parAnnee.constBegin(); it != parAnnee.constEnd(); ++it) {
+        annees.append({it.key(), static_cast<double>(it.value())});
+    }
     while (annees.size() > 8) annees.removeFirst();
     m_courbe->setData(annees);
 
     QVector<QPair<QString, double>> postes;
     QSqlQuery qp("SELECT * FROM (SELECT poste, COUNT(*) AS c FROM employe GROUP BY poste ORDER BY c DESC) WHERE ROWNUM <= 5");
+    if (!qp.isActive()) {
+        qp.exec("SELECT poste, COUNT(*) AS c FROM employe GROUP BY poste ORDER BY c DESC LIMIT 5");
+    }
     while (qp.next()) postes.append({qp.value(0).toString(), qp.value(1).toDouble()});
     m_barres->setData(postes);
 
     QString html;
     QSqlQuery qr("SELECT * FROM (SELECT nom, prenom, poste, date_recrutement FROM employe ORDER BY id_employe DESC) WHERE ROWNUM <= 6");
+    if (!qr.isActive()) {
+        qr.exec("SELECT nom, prenom, poste, date_recrutement FROM employe ORDER BY id_employe DESC LIMIT 6");
+    }
     while (qr.next()) {
-        const QDate d = QDate::fromString(qr.value(3).toString(), "yyyy-MM-dd");
+        const QDate d = parseDateVal(qr.value(3));
+        const QString dateStr = d.isValid() ? d.toString("dd/MM/yyyy") : qr.value(3).toString();
         html += QString("<p style='margin:0 0 9px 0;'><b>%1 %2</b><br>"
                         "<span style='color:#78909C;'>%3 • %4</span></p>")
                     .arg(qr.value(0).toString().toHtmlEscaped(), qr.value(1).toString().toHtmlEscaped(),
-                         qr.value(2).toString().toHtmlEscaped(), d.toString("dd/MM/yyyy"));
+                         qr.value(2).toString().toHtmlEscaped(), dateStr);
     }
     if (html.isEmpty()) html = "<span style='color:#90A4AE;'>Aucun employé enregistré.</span>";
     m_activites->setText(html);
