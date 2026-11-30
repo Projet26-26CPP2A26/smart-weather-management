@@ -2,16 +2,14 @@
 #define MODULEARDUINOWIDGET_H
 
 // ============================================================================
-// PROJET SMART WEATHER MANAGEMENT - MODULE 1
-// SEMAINE 10 : WIDGET PANNEAU ARDUINO (Station Météo)
+// PROJET SMART WEATHER MANAGEMENT - MODULE 1 : GESTION DES EMPLOYÉS & STATION
+// SEMAINE 11 : SCÉNARIO ARDUINO BIDIRECTIONNEL (INPUT & OUTPUT & PASSAGE PAR BD)
+// CONFORMITÉ ODDs & MATÉRIEL RECYCLABLE
 // ÉTUDIANTE : SALMA RIDENE
 //
-// Ce widget gère :
-//   - La connexion/déconnexion au port série Arduino
-//   - L'affichage en temps réel des relevés (temp, hum, pluie)
-//   - La détection automatique des alertes + écriture en DB
-//   - L'envoi de commandes (ALERT_ON / ALERT_OFF) vers l'Arduino
-//   - Un tableau des derniers relevés (depuis RELEVE_METEO)
+// 1. SENS INPUT  : Arduino ➡️ QT & Base de données (Télémétrie capteurs DHT22, Pluie, Gel)
+// 2. SENS OUTPUT : QT & Base de données ➡️ Arduino (Ordres actionneurs Buzzer, LEDs, LCD, Ventilation)
+// 3. PASSAGE PAR LA BASE DE DONNÉES (Condition d'excellence Note A)
 // ============================================================================
 
 #include <QWidget>
@@ -27,6 +25,7 @@ class QSqlQueryModel;
 class QProgressBar;
 class QDoubleSpinBox;
 class QTextEdit;
+class QLineEdit;
 
 class ModuleArduinoWidget : public QWidget {
     Q_OBJECT
@@ -40,8 +39,12 @@ private slots:
     void onConnexionChanged(bool connecte, const QString &info);
     void onAlertOnClicked();
     void onAlertOffClicked();
+    void onVentilToggleClicked();
+    void onEnvoyerMessageLcdClicked();
     void onStatusClicked();
+    void onSimulerInputClicked();
     void rafraichirTableau();
+    void afficherInfosODD();
 
 private:
     void construireUI();
@@ -50,36 +53,45 @@ private:
     QString typeAlerteMessage(double temp, double hum, int pluie, bool gel) const;
 
     // ── Objets métier ───────────────────────────────────────────────────────
-    Arduino        *m_arduino      = nullptr;
-    StationMeteo   *m_station      = nullptr;
-    QTimer         *m_timerRefresh = nullptr;
-    bool            m_alerteActive = false;
+    Arduino        *m_arduino        = nullptr;
+    StationMeteo   *m_station        = nullptr;
+    QTimer         *m_timerRefresh   = nullptr;
+    bool            m_alerteActive   = false;
+    bool            m_ventilActive   = false;
 
     // ── Widgets UI ──────────────────────────────────────────────────────────
-    QComboBox    *m_cmbPort        = nullptr;
-    QPushButton  *m_btnConnecter   = nullptr;
-    QLabel       *m_lblStatut      = nullptr;
+    QComboBox      *m_cmbPort          = nullptr;
+    QPushButton    *m_btnConnecter     = nullptr;
+    QLabel         *m_lblStatut        = nullptr;
+    QLabel         *m_lblDbStatus      = nullptr;
 
-    QLabel       *m_lblTemp        = nullptr;
-    QLabel       *m_lblHum         = nullptr;
-    QLabel       *m_lblPluie       = nullptr;
-    QLabel       *m_lblGel         = nullptr;
-    QProgressBar *m_barTemp        = nullptr;
-    QProgressBar *m_barHum         = nullptr;
-    QProgressBar *m_barPluie       = nullptr;
+    // Sens Input (Arduino ➡️ Qt)
+    QLabel         *m_lblTemp          = nullptr;
+    QLabel         *m_lblHum           = nullptr;
+    QLabel         *m_lblPluie         = nullptr;
+    QLabel         *m_lblGel           = nullptr;
+    QProgressBar   *m_barTemp          = nullptr;
+    QProgressBar   *m_barHum           = nullptr;
+    QProgressBar   *m_barPluie         = nullptr;
+    QPushButton    *m_btnSimulerInput  = nullptr;
 
-    QLabel       *m_lblAlerte      = nullptr;
-    QPushButton  *m_btnAlertOn     = nullptr;
-    QPushButton  *m_btnAlertOff    = nullptr;
-    QPushButton  *m_btnStatus      = nullptr;
+    // Sens Output (Qt ➡️ Arduino)
+    QLabel         *m_lblAlerte        = nullptr;
+    QPushButton    *m_btnAlertOn       = nullptr;
+    QPushButton    *m_btnAlertOff      = nullptr;
+    QPushButton    *m_btnVentil        = nullptr;
+    QLineEdit      *m_txtLcdMsg        = nullptr;
+    QPushButton    *m_btnEnvoyerLcd    = nullptr;
+    QPushButton    *m_btnStatus        = nullptr;
 
-    QDoubleSpinBox *m_spSeuilTemp  = nullptr;
-    QDoubleSpinBox *m_spSeuilHum   = nullptr;
+    // Configuration Seuils & ODD
+    QDoubleSpinBox *m_spSeuilTemp      = nullptr;
+    QDoubleSpinBox *m_spSeuilHum       = nullptr;
+    QPushButton    *m_btnInfoODD       = nullptr;
 
-    QTextEdit    *m_logSerial      = nullptr;
-    QTableView   *m_tableReleves   = nullptr;
-    QSqlQueryModel *m_modelReleves = nullptr;
+    QTextEdit      *m_logSerial        = nullptr;
+    QTableView     *m_tableReleves     = nullptr;
+    QSqlQueryModel *m_modelReleves     = nullptr;
 };
 
 #endif // MODULEARDUINOWIDGET_H
-
