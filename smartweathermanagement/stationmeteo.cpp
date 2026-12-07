@@ -120,6 +120,30 @@ bool StationMeteo::tableExiste(const QString &nom)
 bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool gel)
 {
     const QString nowStr = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+
+    // Détecter si la table RELEVE_METEO utilise le schéma partagé Oracle (HORODATAGE)
+    QSqlQuery qSchema("SELECT horodatage FROM RELEVE_METEO WHERE 1=0");
+    if (qSchema.isActive()) {
+        int nextId = 1;
+        QSqlQuery qMax("SELECT NVL(MAX(id_releve), 0) + 1 FROM RELEVE_METEO");
+        if (qMax.next()) nextId = qMax.value(0).toInt();
+
+        QSqlQuery qAlt;
+        qAlt.prepare("INSERT INTO RELEVE_METEO "
+                     "(id_releve, id_station, horodatage, temperature, humidite, pression, vitesse_vent, precipitation, mode_collecte) "
+                     "VALUES (?, 1, ?, ?, ?, 1013, 0, ?, 'Automatique')");
+        qAlt.addBindValue(nextId);
+        qAlt.addBindValue(nowStr);
+        qAlt.addBindValue(temp);
+        qAlt.addBindValue(hum);
+        qAlt.addBindValue(pluie);
+        if (qAlt.exec()) {
+            return true;
+        }
+        qWarning() << "StationMeteo::enregistrerReleve (Oracle partagé) échec:" << qAlt.lastError().text();
+        return false;
+    }
+
     QSqlQuery q;
     q.prepare("INSERT INTO RELEVE_METEO "
               "(date_releve, temperature, humidite, pluie_adc, gel_detecte, station_id) "
@@ -135,20 +159,7 @@ bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool ge
         return true;
     }
 
-    // Fallback si la table Oracle RELEVE_METEO utilise le schéma partagé (ID_STATION / HORODATAGE)
-    QSqlQuery qAlt;
-    qAlt.prepare("INSERT INTO RELEVE_METEO "
-                 "(id_releve, id_station, horodatage, temperature, humidite, pression, vitesse_vent, precipitation, mode_collecte) "
-                 "VALUES ((SELECT NVL(MAX(id_releve), 0) + 1 FROM RELEVE_METEO), 1, ?, ?, ?, 1013, 0, ?, 'Automatique')");
-    qAlt.addBindValue(nowStr);
-    qAlt.addBindValue(temp);
-    qAlt.addBindValue(hum);
-    qAlt.addBindValue(pluie);
-    if (qAlt.exec()) {
-        return true;
-    }
-
-    qWarning() << "StationMeteo::enregistrerReleve échec:" << q.lastError().text() << "|" << qAlt.lastError().text();
+    qWarning() << "StationMeteo::enregistrerReleve échec:" << q.lastError().text();
     return false;
 }
 
