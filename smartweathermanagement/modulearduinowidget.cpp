@@ -335,6 +335,10 @@ void ModuleArduinoWidget::onConnecterClicked()
             m_lblStatut->setText("🟢 Connecté à " + port);
             m_lblStatut->setStyleSheet("color: #16A34A; font-weight: bold;");
             m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] Connexion série établie sur " + port);
+        } else if (res == 1) {
+            m_lblStatut->setText("⚠️ " + port + " occupé (fermez Arduino Serial Monitor)");
+            m_lblStatut->setStyleSheet("color: #DC2626; font-weight: bold;");
+            m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] ⚠️ Impossible d'ouvrir " + port + " : port occupé par un autre programme (ex: Moniteur Série Arduino IDE).");
         } else {
             m_lblStatut->setText("🟡 Mode Démo / Autonome");
             m_lblStatut->setStyleSheet("color: #D97706; font-weight: bold;");
