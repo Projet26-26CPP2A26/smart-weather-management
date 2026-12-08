@@ -119,14 +119,25 @@ bool StationMeteo::tableExiste(const QString &nom)
 // ── Enregistre un relevé dans RELEVE_METEO ────────────────────────────────────
 bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool gel)
 {
+    m_lastError.clear();
     const QString nowStr = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
 
     // Détecter si la table RELEVE_METEO utilise le schéma partagé Oracle (HORODATAGE)
-    QSqlQuery qSchema("SELECT horodatage FROM RELEVE_METEO WHERE 1=0");
-    if (qSchema.isActive()) {
+    // Chaque QSqlQuery est fermé explicitement avant d'en ouvrir un autre (requis par QODBC Oracle)
+    bool schemaPartage = false;
+    {
+        QSqlQuery qSchema("SELECT horodatage FROM RELEVE_METEO WHERE 1=0");
+        schemaPartage = qSchema.isActive();
+        qSchema.finish();
+    }
+
+    if (schemaPartage) {
         int nextId = 1;
-        QSqlQuery qMax("SELECT NVL(MAX(id_releve), 0) + 1 FROM RELEVE_METEO");
-        if (qMax.next()) nextId = qMax.value(0).toInt();
+        {
+            QSqlQuery qMax("SELECT NVL(MAX(id_releve), 0) + 1 FROM RELEVE_METEO");
+            if (qMax.next()) nextId = qMax.value(0).toInt();
+            qMax.finish();
+        }
 
         QSqlQuery qAlt;
         qAlt.prepare("INSERT INTO RELEVE_METEO "
@@ -140,7 +151,8 @@ bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool ge
         if (qAlt.exec()) {
             return true;
         }
-        qWarning() << "StationMeteo::enregistrerReleve (Oracle partagé) échec:" << qAlt.lastError().text();
+        m_lastError = qAlt.lastError().text();
+        qWarning() << "StationMeteo::enregistrerReleve (Oracle partagé) échec:" << m_lastError;
         return false;
     }
 
@@ -159,7 +171,8 @@ bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool ge
         return true;
     }
 
-    qWarning() << "StationMeteo::enregistrerReleve échec:" << q.lastError().text();
+    m_lastError = q.lastError().text();
+    qWarning() << "StationMeteo::enregistrerReleve échec:" << m_lastError;
     return false;
 }
 
@@ -222,9 +235,16 @@ void StationMeteo::creerAlerteBD(const ReleverMeteo &r, const QString &message)
 
     QSqlQuery q;
     if (isOracle) {
+        int nextAlertId = 1;
+        {
+            QSqlQuery qMax("SELECT NVL(MAX(id_alerte), 0) + 1 FROM ALERTE_METEO");
+            if (qMax.next()) nextAlertId = qMax.value(0).toInt();
+            qMax.finish();
+        }
         q.prepare("INSERT INTO ALERTE_METEO "
                   "(id_alerte, date_alerte, station_id, type_alerte, temperature, humidite, pluie_adc, gel_detecte, traitee) "
-                  "VALUES ((SELECT NVL(MAX(id_alerte), 0) + 1 FROM ALERTE_METEO), ?, ?, ?, ?, ?, ?, ?, 'Non')");
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Non')");
+        q.addBindValue(nextAlertId);
     } else {
         q.prepare("INSERT INTO ALERTE_METEO "
                   "(date_alerte, station_id, type_alerte, temperature, humidite, pluie_adc, gel_detecte, traitee) "

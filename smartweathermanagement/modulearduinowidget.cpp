@@ -377,8 +377,8 @@ void ModuleArduinoWidget::onLigneRecue(const QString &ligne)
             m_lblDbStatus->setStyleSheet("color: #065F46; font-size: 9.5pt;");
             rafraichirTableau();
         } else {
-            m_lblDbStatus->setText("⚠️ <b>Erreur d'insertion BD (RELEVE_METEO)</b> — Vérifier la connexion Oracle.");
-            m_lblDbStatus->setStyleSheet("color: #DC2626; font-size: 9.5pt;");
+            m_lblDbStatus->setText("⚠️ <b>Erreur BD :</b> " + m_station->lastError());
+            m_lblDbStatus->setStyleSheet("color: #DC2626; font-size: 9pt;");
         }
 
         // 3. Évaluation automatique des alertes & Déclenchement Output
