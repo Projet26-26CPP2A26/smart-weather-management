@@ -2,6 +2,8 @@
 #include "employe.h"
 #include "modulealerteswidget.h"
 #include "modulearduinowidget.h"
+#include "equipementwindow.h"
+#include "terrainwidget.h"
 #include <QCalendarWidget>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -705,6 +707,10 @@ QWidget *smartweather::buildShell()
     m_pages->addWidget(m_moduleAlertes);
     m_moduleArduino = new ModuleArduinoWidget;
     m_pages->addWidget(m_moduleArduino);
+    m_equipements = new EquipementWindow;
+    m_pages->addWidget(m_equipements);
+    m_terrain = new TerrainWidget;
+    m_pages->addWidget(m_terrain);
     cl->addWidget(m_pages, 1);
 
     h->addWidget(contenu, 1);
@@ -730,7 +736,7 @@ QWidget *smartweather::buildSidebar()
 
     const QStringList noms = {"Tableau de bord", "Employés", "Stations",
                               "Relevés && Attestations", "Alertes && Prédictions",
-                              "Station Arduino"};
+                              "Station Arduino", "Équipements", "Terrain RFID"};
     for (int i = 0; i < noms.size(); ++i) {
         auto *b = new QPushButton(noms[i]);
         b->setObjectName("nav");
@@ -811,13 +817,16 @@ void smartweather::allerPage(int index)
 {
     static const QStringList titres = {"Tableau de bord", "Gestion des employés", "Gestion des stations",
                                        "Relevés météo & attestations", "Alertes & prédictions",
-                                       "Station Météo Arduino & Télémétrie"};
+                                       "Station Météo Arduino & Télémétrie", "Gestion des équipements",
+                                       "Terrain : badge RFID & coffret"};
     if (index < 0 || index >= m_pages->count()) return;
     m_pages->setCurrentIndex(index);
     m_titrePage->setText(titres.value(index));
     m_nav.value(index)->setChecked(true);
     if (index == 0) rafraichirDashboard();
     if (index == 1) charger();
+    if (index == 6) m_equipements->refreshData();
+    if (index == 7) m_terrain->refreshData();
 }
 
 void smartweather::rechercheGlobale()

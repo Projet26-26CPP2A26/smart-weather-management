@@ -17,6 +17,8 @@ class SwLineChart;
 class SwBarChart;
 class ModuleAlertesWidget;
 class ModuleArduinoWidget;
+class EquipementWindow;
+class TerrainWidget;
 
 class smartweather : public QWidget
 {
@@ -101,6 +103,8 @@ private:
     QString m_idCourant;
     ModuleAlertesWidget *m_moduleAlertes = nullptr;
     ModuleArduinoWidget *m_moduleArduino = nullptr;
+    EquipementWindow *m_equipements = nullptr;
+    TerrainWidget *m_terrain = nullptr;
 };
 
 #endif

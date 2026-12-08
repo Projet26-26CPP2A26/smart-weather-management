@@ -1,4 +1,4 @@
-QT += core gui widgets sql printsupport serialport
+QT += core gui widgets sql printsupport serialport charts
 CONFIG += c++17
 
 SOURCES += \
@@ -14,7 +14,11 @@ SOURCES += \
     qrcodegen.cpp \
     arduino.cpp \
     stationmeteo.cpp \
-    modulearduinowidget.cpp
+    modulearduinowidget.cpp \
+    equipement.cpp \
+    equipementwindow.cpp \
+    terrain.cpp \
+    terrainwidget.cpp
 
 HEADERS += \
     employe.h \
@@ -28,7 +32,12 @@ HEADERS += \
     qrcodegen.hpp \
     arduino.h \
     stationmeteo.h \
-    modulearduinowidget.h
+    modulearduinowidget.h \
+    equipement.h \
+    equipementwindow.h \
+    terrain.h \
+    terrainwidget.h \
+    uicommun.h
 
 FORMS += \
     smartweather.ui \
@@ -41,7 +50,10 @@ RESOURCES += \
 DISTFILES += \
     gitignore \
     style.qss \
-    schema_employe.sql
+    schema_employe.sql \
+    schema_equipement.sql \
+    schema_terrain.sql \
+    donnees_demo.sql
 
 qnx: target.path = /tmp/$${TARGET}/bin
 else: unix:!android: target.path = /opt/$${TARGET}/bin
