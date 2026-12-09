@@ -37,6 +37,8 @@ void setup() {
   rfid.PCD_Init();
   coffret.attach(PIN_SERVO);
   coffret.write(ARRET);                    // moteur a l'arret
+  byte v = rfid.PCD_ReadRegister(rfid.VersionReg);   // 0x91/0x92 = RC522 OK ; 0x00/0xFF = mal cable
+  Serial.println(v == 0x00 || v == 0xFF ? "RC522 ABSENT : verifier le cablage" : "RC522 OK v" + String(v, HEX));
   Serial.println("PRET");
 }
 
@@ -59,6 +61,10 @@ void loop() {
     rfid.PICC_HaltA();
   }
   if (uid != "" && millis() - lu > VALIDITE) uid = "";   // badge expire
+
+  // ponytail: le RC522 se fige parfois (chute de tension du servo) -> on le reinitialise toutes les 30 s (~50 ms)
+  static unsigned long reinit = 0;
+  if (millis() - reinit > 30000) { rfid.PCD_Init(); reinit = millis(); }
 
   // ---- INPUT : boutons (un appui par badge ; sans badge on envoie "ARRIVE;" et Qt affiche le refus) ----
   if (appuye(BTN_ARRIVE)) { Serial.println("ARRIVE;" + uid); uid = ""; }

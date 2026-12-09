@@ -4,6 +4,7 @@
 #include "modulearduinowidget.h"
 #include "equipementwindow.h"
 #include "terrainwidget.h"
+#include "uicommun.h"
 #include <QCalendarWidget>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -897,11 +898,7 @@ QWidget *smartweather::buildDashboardPage()
     g->addWidget(makeCard(m_activites, "Activités récentes"), 2, 0);
 
     auto *cal = new QCalendarWidget;
-    cal->setLocale(QLocale(QLocale::French));
-    cal->setGridVisible(false);
-    cal->setFirstDayOfWeek(Qt::Monday);
-    cal->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
-    cal->setMinimumHeight(220);
+    reglerCalendrier(cal);
     g->addWidget(makeCard(cal, "Calendrier"), 2, 1);
 
     auto *sw = new QWidget;
@@ -1024,7 +1021,7 @@ QWidget *smartweather::buildEmployesPage()
     m_horaire = new QComboBox;
     m_horaire->addItems({"Jour", "Garde 24h"});
     m_date = new QDateEdit(QDate::currentDate());
-    m_date->setCalendarPopup(true);
+    reglerCalendrier(m_date);
     m_date->setDisplayFormat("dd/MM/yyyy");
 
     auto *form = new QFormLayout;
@@ -1311,12 +1308,24 @@ void smartweather::appliquerStyle()
         "QHeaderView::section { background:white; color:#1E88E5; padding:10px 6px; border:none;"
         "                       border-bottom:2px solid #1E88E5; font-weight:bold; }"
 
-        "QCalendarWidget QWidget#qt_calendar_navigationbar { background:#1E88E5; border-radius:8px; }"
-        "QCalendarWidget QToolButton { color:white; background:transparent; border:none; font-weight:bold; }"
-        "QCalendarWidget QSpinBox { color:white; background:transparent; border:none; }"
-        "QCalendarWidget QAbstractItemView:enabled { color:#37474F; background:white;"
+        // Calendrier (popups des dates + carte du tableau de bord) ; reglages complementaires : reglerCalendrier()
+        "QCalendarWidget QWidget { background:white; font-size:10pt; }"
+        "QCalendarWidget QWidget#qt_calendar_navigationbar { background:#1E88E5; min-height:42px;"
+        "    border-top-left-radius:8px; border-top-right-radius:8px; }"
+        "QCalendarWidget QToolButton { color:white; background:transparent; border:none; border-radius:6px;"
+        "    font-size:11pt; font-weight:bold; padding:4px 10px; margin:4px 2px; }"
+        "QCalendarWidget QToolButton:hover { background:rgba(255,255,255,40); }"
+        "QCalendarWidget QToolButton::menu-indicator { image:none; width:0; }"
+        "QCalendarWidget QToolButton#qt_calendar_prevmonth, QCalendarWidget QToolButton#qt_calendar_nextmonth"
+        "    { font-size:18pt; padding:0 10px; min-width:28px; }"
+        "QCalendarWidget QSpinBox { color:white; background:transparent; border:none; font-size:11pt; font-weight:bold;"
+        "    selection-background-color:white; selection-color:#1E88E5; }"
+        "QCalendarWidget QSpinBox::up-button, QCalendarWidget QSpinBox::down-button { width:0; border:none; }"
+        "QCalendarWidget QMenu { background:white; color:#37474F; border:1px solid #E3EAF2; }"
+        "QCalendarWidget QMenu::item:selected { background:#E3F2FD; color:#0D47A1; }"
+        "QCalendarWidget QAbstractItemView:enabled { color:#37474F; background:white; font-size:10pt;"
         "    selection-background-color:#1E88E5; selection-color:white; outline:0; }"
-        "QCalendarWidget QAbstractItemView:disabled { color:#B0BEC5; }"
+        "QCalendarWidget QAbstractItemView:disabled { color:#CFD8DC; }"
 
         "QScrollArea { border:none; background:transparent; }"
         "QScrollBar:vertical { background:transparent; width:10px; }"

@@ -80,7 +80,8 @@ public:
     static QList<SanteEquipement> classementSante();            // du plus risque au moins risque
     static bool exporterSantePdf(const QString &fichier);
 
-    // Metier innovant 2 : un equipement "En panne" -> intervention de maintenance.
+    // Metier innovant 2 : un equipement en panne (corrective) ou mis "En maintenance" (preventive) -> intervention.
+    // Il ne passe "En maintenance" que si l'intervention est creee.
     // techniciensPour : employes actifs, le recommande en premier
     //   (technicien d'abord, puis meme gouvernorat que la station, puis le moins charge).
     static QList<TechnicienPropose> techniciensPour(int idEquipement);

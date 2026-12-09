@@ -300,11 +300,8 @@ bool Equipement::creerInterventionPanne(int idEquipement, int idTechnicien, cons
     if (!e.exec() || !e.next()) { message = "Équipement introuvable."; return false; }
     const QString nom = e.value(0).toString(), serie = e.value(1).toString();
     const QVariant station = e.value(3);
-    if (e.value(2).toString() != "En panne") {
-        message = "Seul un équipement « En panne » peut déclencher une intervention.\n"
-                  "Passez d'abord son statut à « En panne » (bouton Modifier).";
-        return false;
-    }
+    // En panne -> corrective ; sinon (passage volontaire "En maintenance") -> preventive
+    const bool panne = e.value(2).toString() == "En panne";
 
     // Doublon : une intervention encore ouverte est deja reliee a cet equipement
     QSqlQuery d;
@@ -339,14 +336,16 @@ bool Equipement::creerInterventionPanne(int idEquipement, int idTechnicien, cons
     QSqlQuery i;
     i.prepare("INSERT INTO INTERVENTION (ID_INTERVENTION, ID_STATION, ID_EMPLOYE, TYPE_INTERVENTION, PRIORITE, "
               "DATE_CREATION, DATE_PLANIFIEE, STATUT, RAPPORT_INTERVENTION) "
-              "VALUES (:id, :st, :emp, 'Corrective', :prio, :cree, :plan, 'Planifiée', :rap)");
+              "VALUES (:id, :st, :emp, :type, :prio, :cree, :plan, 'Planifiée', :rap)");
     i.bindValue(":id", idIntervention);
+    i.bindValue(":type", panne ? "Corrective" : "Préventive");
     i.bindValue(":st", station);
     i.bindValue(":emp", idTechnicien);
     i.bindValue(":cree", QDateTime::currentDateTime());
     i.bindValue(":prio", priorite);
     i.bindValue(":plan", prevue);
-    i.bindValue(":rap", QString("Panne de l'équipement « %1 » (n° série %2).").arg(nom, serie));
+    i.bindValue(":rap", QString(panne ? "Panne de l'équipement « %1 » (n° série %2)."
+                                      : "Maintenance de l'équipement « %1 » (n° série %2).").arg(nom, serie));
     QSqlQuery l;
     l.prepare("INSERT INTO INTERVENTION_EQUIPEMENT (ID_INTERVENTION, ID_EQUIPEMENT) VALUES (:i, :e)");
     l.bindValue(":i", idIntervention);

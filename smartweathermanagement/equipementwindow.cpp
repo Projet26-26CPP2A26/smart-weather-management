@@ -314,12 +314,12 @@ void EquipementWindow::afficherFiche(int ligne)
         (new QListWidgetItem("Aucune intervention pour le moment.", m_fHistorique))->setFlags(Qt::NoItemFlags);
 
     // Metier 2 : un equipement en panne declenche une intervention ; si elle est deja ouverte, on la modifie
-    m_fIntervention->setEnabled(m_ouverte.id || statut == "En panne");
+    m_fIntervention->setEnabled(m_ouverte.id || statut != "Opérationnel");
     m_fIntervention->setText(m_ouverte.id ? QString("✎  Modifier l'intervention n°%1").arg(m_ouverte.id)
                                           : "🛠  Créer une intervention");
     m_fIntervention->setToolTip(m_ouverte.id ? "Changer le technicien, la priorité ou la date prévue"
-                              : statut == "En panne" ? "Choisir le technicien et planifier l'intervention"
-                                                     : "Disponible quand l'équipement est « En panne »");
+                              : statut != "Opérationnel" ? "Choisir le technicien et planifier l'intervention"
+                                                         : "Modifier → statut « En maintenance » pour planifier une intervention");
     m_fiche->show();
 }
 
@@ -337,11 +337,12 @@ void EquipementWindow::ouvrirFormulaire(bool modification)
     auto *serie = new QLineEdit;
     serie->setPlaceholderText("ex. VA-1120");
     auto *installation = new QDateEdit(QDate::currentDate());
-    installation->setCalendarPopup(true);
+    reglerCalendrier(installation);
     installation->setDisplayFormat("dd/MM/yyyy");
     installation->setMaximumDate(QDate::currentDate());
     auto *statut = new QComboBox;
     statut->addItems({"Opérationnel", "En panne", "En maintenance"});
+    if (!modification) statut->removeItem(2);   // "En maintenance" = une intervention, donc un equipement deja enregistre
     auto *station = new QComboBox;
     for (const auto &s : Equipement::stations()) station->addItem(s.second, s.first);
 
@@ -379,10 +380,15 @@ void EquipementWindow::ouvrirFormulaire(bool modification)
     lay->addWidget(erreur);
     lay->addWidget(boutons);
 
+    // Passer "En maintenance" sans intervention ouverte = creer l'intervention : on enregistre le reste avec
+    // l'ancien statut, puis la fenetre d'intervention s'ouvre ; c'est elle qui passe l'equipement en maintenance.
+    bool versMaintenance = false;
     connect(boutons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     connect(boutons, &QDialogButtonBox::accepted, &dlg, [&] {
+        versMaintenance = modification && statut->currentText() == "En maintenance" && !m_ouverte.id;
         Equipement e(modification ? m_id : 0, nom->text(), type->currentText(), marque->text(), serie->text(),
-                     installation->date(), statut->currentText(), station->currentData().toString());
+                     installation->date(), versMaintenance ? m_ligne[6] : statut->currentText(),
+                     station->currentData().toString());
         QString message = e.verifier();
         if (message.isEmpty() && !(modification ? e.modifier() : e.ajouter()))
             message = "Oracle a refusé l'enregistrement : " + Equipement::derniereErreur();
@@ -390,7 +396,13 @@ void EquipementWindow::ouvrirFormulaire(bool modification)
         erreur->setText(message);
         erreur->setVisible(!message.isEmpty());
     });
-    if (dlg.exec() == QDialog::Accepted) actualiser();
+    if (dlg.exec() != QDialog::Accepted) return;
+    actualiser();
+    if (!versMaintenance || !m_id) return;
+    creerIntervention();
+    if (m_ligne[6] != "En maintenance")
+        QMessageBox::information(this, "Statut inchangé", "Aucune intervention créée : l'équipement reste « "
+                                 + m_ligne[6] + " ».\nIl ne passe « En maintenance » qu'avec une intervention.");
 }
 
 void EquipementWindow::supprimer()
@@ -563,7 +575,7 @@ void EquipementWindow::creerIntervention()
     priorite->setCurrentText(modif && !m_ouverte.priorite.isEmpty() ? m_ouverte.priorite : "Haute");
     auto *prevue = new QDateTimeEdit(modif && m_ouverte.prevue.isValid() ? m_ouverte.prevue
                                                                         : QDateTime(QDate::currentDate().addDays(1), QTime(8, 0)));
-    prevue->setCalendarPopup(true);
+    reglerCalendrier(prevue);
     prevue->setDisplayFormat("dd/MM/yyyy  HH:mm");
     // ponytail: en modification on garde la date d'origine meme passee ; Equipement refuse une NOUVELLE date passee
     prevue->setMinimumDateTime(qMin(prevue->dateTime(), QDateTime::currentDateTime()));

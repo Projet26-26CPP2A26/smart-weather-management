@@ -17,6 +17,10 @@
 #include <QPair>
 #include <QSet>
 #include <QVariant>
+#include <QCalendarWidget>
+#include <QDateTimeEdit>
+#include <QTextCharFormat>
+#include <QToolButton>
 
 // Couleurs (fond, texte) d'une valeur de statut ; gris si inconnue
 inline QPair<QColor, QColor> couleursStatut(const QString &v)
@@ -194,6 +198,38 @@ inline QLabel *titreSection(const QString &texte)
     auto *l = new QLabel(texte.toUpper());
     l->setStyleSheet("color:#90A4AE; font-size:8.5pt; font-weight:bold; letter-spacing:1px;");
     return l;
+}
+
+// Calendrier lisible : L M M J V S D, lundi en premier, week-end en rouge, fleches de mois en texte
+inline void reglerCalendrier(QCalendarWidget *c)
+{
+    c->setLocale(QLocale(QLocale::French));
+    c->setFirstDayOfWeek(Qt::Monday);
+    c->setGridVisible(false);
+    c->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+    c->setHorizontalHeaderFormat(QCalendarWidget::SingleLetterDayNames);
+    c->setMinimumSize(310, 260);
+    QTextCharFormat entete;
+    entete.setForeground(QColor("#90A4AE"));
+    entete.setFontWeight(QFont::Bold);
+    c->setHeaderTextFormat(entete);
+    QTextCharFormat weekend;
+    weekend.setForeground(QColor("#E53935"));
+    c->setWeekdayTextFormat(Qt::Saturday, weekend);
+    c->setWeekdayTextFormat(Qt::Sunday, weekend);
+    for (auto [nom, fleche] : {std::pair{"qt_calendar_prevmonth", "‹"}, std::pair{"qt_calendar_nextmonth", "›"}})
+        if (auto *b = c->findChild<QToolButton *>(nom)) {
+            b->setIcon(QIcon());
+            b->setText(fleche);
+            b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        }
+}
+
+// Champ date (ou date + heure) avec le calendrier ci-dessus en popup
+inline void reglerCalendrier(QDateTimeEdit *e)
+{
+    e->setCalendarPopup(true);
+    reglerCalendrier(e->calendarWidget());
 }
 
 // Feuille de style commune aux deux pages (elle prime sur celle de la fenetre principale)
