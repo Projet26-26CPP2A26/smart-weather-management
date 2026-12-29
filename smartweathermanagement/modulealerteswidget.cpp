@@ -1,6 +1,9 @@
 #include "modulealerteswidget.h"
 #include "ui_modulealerteswidget.h"
 #include "logindialog.h"
+#include "uicommun.h"
+#include <QSqlQuery>
+#include <QSignalBlocker>
 #include "predictiongel.h"
 #include <QMessageBox>
 #include <QFileDialog>
@@ -9,6 +12,7 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include <QHeaderView>
+#include <QRegularExpression>
 #include <QFile>
 #include <QApplication>
 
@@ -33,7 +37,38 @@ ModuleAlertesWidget::ModuleAlertesWidget(QWidget *parent)
     }
 
     // 2. Contrainte de dimensionnement fenêtre (Section 5 du guide ESPRIT)
-    setMinimumSize(950, 620);
+    // Crees en premier : les changements de texte des filtres ci-dessous relancent deja la recherche
+    m_alertes = new QSqlQueryModel(this);
+    m_dernieres = new QSqlQueryModel(this);
+    setMinimumSize(0, 0);
+
+    // Integration dans la fenetre principale : son menu et son en-tete donnent deja le logo, l'heure et la session.
+    // Le menu du module devient une barre d'onglets au-dessus de la page (la largeur va aux tableaux).
+    ui->mainHorizontalLayout->setDirection(QBoxLayout::TopToBottom);
+    ui->sidebarVLayout->setDirection(QBoxLayout::LeftToRight);
+    ui->sidebarVLayout->setContentsMargins(6, 6, 6, 6);
+    ui->sidebarFrame->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    for (QWidget *w : QList<QWidget *>{ui->lblAppTitle, ui->lblModule, ui->userCardFrame, ui->lblDigitalClock,
+                                       ui->btnSwitchRole, ui->lblSearchIcon, ui->lblFiltreType, ui->lblFiltreSev,
+                                       ui->lblFiltreStatut})
+        w->hide();
+    ui->cmbFiltreType->setItemText(0, "Tous les types");
+    ui->cmbFiltreSeverite->setItemText(0, "Toutes sévérités");
+    ui->cmbFiltreStatut->setItemText(0, "Tous statuts");
+    for (QComboBox *c : {ui->cmbTypeAlerte, ui->cmbFiltreType})
+        c->addItems({"Sécheresse", "Fortes pluies"});      // aussi produites par la station Arduino
+    ui->cmbAnneeStats->clear();
+    for (int a = QDate::currentDate().year(), i = 0; i < 3; ++i) ui->cmbAnneeStats->addItem(QString::number(a - i));
+    for (QDateTimeEdit *d : {ui->dtEmission, ui->dtFin}) {
+        d->setDisplayFormat("dd/MM/yyyy HH:mm");
+        reglerCalendrier(d);
+    }
+
+    // Les stations viennent de la table STATION ; le gouvernorat en decoule
+    ui->cmbGouvernorat->setEnabled(false);
+    connect(ui->cmbStation, &QComboBox::currentIndexChanged, this, [this] {
+        ui->cmbGouvernorat->setCurrentText(ui->cmbStation->currentData(Qt::UserRole + 1).toString());
+    });
 
     // 3. Initialisation de l'animation de bannière (Section 12 du guide ESPRIT)
     bannerOpacityEffect = new QGraphicsOpacityEffect(ui->lblBannerInfo);
@@ -60,19 +95,13 @@ ModuleAlertesWidget::ModuleAlertesWidget(QWidget *parent)
     ui->dtEmission->setDateTime(now);
     ui->dtFin->setDateTime(now.addDays(1));
 
-    // 7. Génération automatique d'un ID de départ
+    // 7. Stations, puis ID de départ
+    chargerStations();
     on_btnGenererId_clicked();
 
-    // 8. Configuration visuelle des tableaux
-    ui->tableAlertes->horizontalHeader()->setStretchLastSection(true);
-    ui->tableAlertes->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    ui->tableAlertes->setAlternatingRowColors(true);
-    ui->tableAlertes->verticalHeader()->setDefaultSectionSize(36);
-
-    ui->tableDashAlertes->horizontalHeader()->setStretchLastSection(true);
-    ui->tableDashAlertes->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    ui->tableDashAlertes->setAlternatingRowColors(true);
-    ui->tableDashAlertes->verticalHeader()->setDefaultSectionSize(36);
+    // 8. Tableaux : memes modeles pendant toute la vie de la page (colonnes et tri conserves au rechargement)
+    habillerTable(ui->tableAlertes, m_alertes, 8, {2, 7}, {4, 6});
+    habillerTable(ui->tableDashAlertes, m_dernieres, 8, {2, 7}, {6});
 
     // 9. Chargement initial des données & permissions
     rafraichirTableau();
@@ -147,9 +176,9 @@ void ModuleAlertesWidget::updateNavButtons(int activeIndex)
     auto setBtnStyle = [](QPushButton *btn, bool active) {
         if (active) {
             btn->setStyleSheet("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284c7, stop:1 #0369a1); "
-                               "color: #ffffff; font-weight: bold; border-left: 5px solid #0ea5e9; padding: 12px 18px; text-align: left; border-radius: 8px; font-size: 13px;");
+                               "color: #ffffff; font-weight: bold; border: none; padding: 10px 18px; border-radius: 8px; font-size: 13px;");
         } else {
-            btn->setStyleSheet("background-color: transparent; color: #0f172a; border: none; padding: 12px 18px; text-align: left; border-radius: 8px; font-weight: bold; font-size: 13px;");
+            btn->setStyleSheet("background-color: transparent; color: #0f172a; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; font-size: 13px;");
         }
     };
 
@@ -227,61 +256,17 @@ void ModuleAlertesWidget::appliquerPermissionsRole()
     ui->lblUserBadge->setText(QString("👤 %1").arg(currentUsername));
     ui->lblRoleBadge->setText(currentRole);
 
-    if (currentRole == "Protection civile") {
-        ui->btnAjouter->setEnabled(false);
-        ui->btnModifier->setEnabled(false);
-        ui->btnSupprimer->setEnabled(false);
-        ui->btnArchiver->setEnabled(false);
-        ui->btnMettreAJourSeverite->setEnabled(false);
-        ui->btnTriggerAuto->setEnabled(false);
-        ui->btnDeclencherAlerteGel->setEnabled(false);
-        ui->btnDashSimulSensor->setEnabled(false);
-        ui->btnDashNewAlert->setEnabled(false);
-
-        QString consultTooltip = "Accès en consultation uniquement (Rôle Protection Civile)";
-        ui->btnAjouter->setToolTip(consultTooltip);
-        ui->btnModifier->setToolTip(consultTooltip);
-        ui->btnSupprimer->setToolTip(consultTooltip);
-        ui->btnArchiver->setToolTip(consultTooltip);
-        ui->btnMettreAJourSeverite->setToolTip(consultTooltip);
-        ui->btnTriggerAuto->setToolTip(consultTooltip);
-        ui->btnDeclencherAlerteGel->setToolTip(consultTooltip);
-
-        animateBanner("🛡️ Mode Consultation Active (Protection Civile) : Modifications opérationnelles verrouillées.", "#ea580c");
-    } else if (currentRole == "Décideur institutionnel") {
-        ui->btnAjouter->setEnabled(true);
-        ui->btnModifier->setEnabled(true);
-        ui->btnSupprimer->setEnabled(true);
-        ui->btnArchiver->setEnabled(true);
-        ui->btnMettreAJourSeverite->setEnabled(true);
-        ui->btnTriggerAuto->setEnabled(true);
-        ui->btnDeclencherAlerteGel->setEnabled(true);
-        ui->btnDashSimulSensor->setEnabled(true);
-        ui->btnDashNewAlert->setEnabled(true);
-
-        ui->stackedWidget->setCurrentIndex(2); // Bascule automatique vers l'onglet Analyses Régionales
-        animateBanner("🏛️ Accès Décideur Institutionnel : Tableau de bord stratégique & Synthèse régionale.", "#a855f7");
-    } else { // Responsable de la vigilance
-        ui->btnAjouter->setEnabled(true);
-        ui->btnModifier->setEnabled(true);
-        ui->btnSupprimer->setEnabled(true);
-        ui->btnArchiver->setEnabled(true);
-        ui->btnMettreAJourSeverite->setEnabled(true);
-        ui->btnTriggerAuto->setEnabled(true);
-        ui->btnDeclencherAlerteGel->setEnabled(true);
-        ui->btnDashSimulSensor->setEnabled(true);
-        ui->btnDashNewAlert->setEnabled(true);
-
-        ui->btnAjouter->setToolTip("");
-        ui->btnModifier->setToolTip("");
-        ui->btnSupprimer->setToolTip("");
-        ui->btnArchiver->setToolTip("");
-        ui->btnMettreAJourSeverite->setToolTip("");
-        ui->btnTriggerAuto->setToolTip("");
-        ui->btnDeclencherAlerteGel->setToolTip("");
-
-        animateBanner("👤 Responsable de la Vigilance : Tous droits actifs (Supervision, CRUD complet, Déclenchement).", "#10b981");
+    const bool lecture = currentRole == "Protection civile";
+    for (QPushButton *b : {ui->btnAjouter, ui->btnModifier, ui->btnSupprimer, ui->btnArchiver, ui->btnMettreAJourSeverite,
+                           ui->btnTriggerAuto, ui->btnDeclencherAlerteGel, ui->btnDashSimulSensor, ui->btnDashNewAlert}) {
+        b->setEnabled(!lecture);
+        b->setToolTip(lecture ? "Accès en consultation uniquement (rôle Protection civile)" : QString());
     }
+    ui->stackedWidget->setCurrentIndex(currentRole == "Décideur institutionnel" ? 2 : 0);
+    if (lecture)
+        animateBanner("🛡️ " + currentRole + " : consultation uniquement.", "#ea580c");
+    else
+        animateBanner("👤 " + currentUsername + " · " + currentRole + " : création, modification et déclenchement autorisés.", "#10b981");
 }
 
 void ModuleAlertesWidget::on_btnSwitchRole_clicked()
@@ -299,27 +284,29 @@ void ModuleAlertesWidget::on_btnSwitchRole_clicked()
 // -------------------------------------------------------------
 void ModuleAlertesWidget::rafraichirTableau()
 {
-    QString terme = ui->txtRecherche->text();
-    QString typeFiltre = ui->cmbFiltreType->currentText();
-    QString severiteFiltre = ui->cmbFiltreSeverite->currentText();
-    QString statutFiltre = ui->cmbFiltreStatut->currentText();
-
-    QSqlQueryModel *model = Alerte::rechercher(terme, typeFiltre, severiteFiltre, statutFiltre);
-    ui->tableAlertes->setModel(model);
-    ui->tableAlertes->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-     if (ui->tableAlertes->horizontalHeader()->count() > 8) {
-        ui->tableAlertes->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Stretch);
-    }
-
-    // Tableau Dashboard synchrone
-    QSqlQueryModel *dashModel = Alerte::trier("date", "DESC");
-    ui->tableDashAlertes->setModel(dashModel);
-    ui->tableDashAlertes->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    if (ui->tableDashAlertes->horizontalHeader()->count() > 8) {
-        ui->tableDashAlertes->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Stretch);
-    }
-
+    Alerte::expirer();
+    auto filtre = [](QComboBox *c) { return c->currentIndex() > 0 ? c->currentText() : QString(); };   // 0 = tous
+    Alerte::rechercher(m_alertes, ui->txtRecherche->text(), filtre(ui->cmbFiltreType), filtre(ui->cmbFiltreSeverite),
+                       filtre(ui->cmbFiltreStatut), m_triSeverite);
+    Alerte::rechercher(m_dernieres);
     rafraichirIndicateurs();
+}
+
+void ModuleAlertesWidget::chargerStations()
+{
+    for (QComboBox *c : {ui->cmbStation, ui->cmbStationCible}) {
+        const QVariant choisie = c->currentData();
+        const QSignalBlocker silence(c);
+        c->clear();
+        QSqlQuery q("SELECT ID_STATION, NOM_STATION, GOUVERNORAT FROM STATION ORDER BY NOM_STATION");
+        while (q.next()) {
+            const QString nom = q.value(1).toString(), gouv = q.value(2).toString();
+            c->addItem(nom.contains(gouv) ? nom : QString("%1 (%2)").arg(nom, gouv), q.value(0).toInt());
+            c->setItemData(c->count() - 1, gouv, Qt::UserRole + 1);
+        }
+        c->setCurrentIndex(qMax(0, c->findData(choisie)));
+    }
+    ui->cmbGouvernorat->setCurrentText(ui->cmbStation->currentData(Qt::UserRole + 1).toString());
 }
 
 void ModuleAlertesWidget::rafraichirIndicateurs()
@@ -350,55 +337,45 @@ void ModuleAlertesWidget::viderFormulaire()
     on_btnGenererId_clicked();
     ui->cmbTypeAlerte->setCurrentIndex(0);
     ui->cmbSeverite->setCurrentIndex(0);
-    ui->txtIdStation->clear();
-    ui->cmbGouvernorat->setCurrentIndex(0);
+    ui->cmbStation->setCurrentIndex(0);
     ui->dtEmission->setDateTime(QDateTime::currentDateTime());
     ui->dtFin->setDateTime(QDateTime::currentDateTime().addDays(1));
     ui->cmbStatut->setCurrentIndex(0);
     ui->txtDescription->clear();
 }
 
-void ModuleAlertesWidget::chargerLigneFormulaire(int row)
+void ModuleAlertesWidget::chargerFormulaire(const QString &id)
 {
-    QAbstractItemModel *model = ui->tableAlertes->model();
-    if (!model || row < 0) return;
-
-    ui->txtIdAlerte->setText(model->index(row, 0).data().toString());
-    ui->cmbTypeAlerte->setCurrentText(model->index(row, 1).data().toString());
-    ui->cmbSeverite->setCurrentText(model->index(row, 2).data().toString());
-    
-    QDateTime dEmis = QDateTime::fromString(model->index(row, 3).data().toString(), "yyyy-MM-dd hh:mm:ss");
-    if (dEmis.isValid()) ui->dtEmission->setDateTime(dEmis);
-
-    QDateTime dFin = QDateTime::fromString(model->index(row, 4).data().toString(), "yyyy-MM-dd hh:mm:ss");
-    if (dFin.isValid()) ui->dtFin->setDateTime(dFin);
-
-    ui->txtIdStation->setText(model->index(row, 5).data().toString());
-    ui->cmbGouvernorat->setCurrentText(model->index(row, 6).data().toString());
-    ui->cmbStatut->setCurrentText(model->index(row, 7).data().toString());
-    ui->txtDescription->setText(model->index(row, 8).data().toString());
+    const Alerte a = Alerte::charger(id);       // relue en base : ne depend ni du filtre ni du format d'affichage
+    if (a.getIdAlerte().isEmpty()) return;
+    auto choisir = [](QComboBox *c, const QString &v) {
+        if (c->findText(v) < 0) c->addItem(v);  // valeur hors liste : la garder au lieu de la remplacer en silence
+        c->setCurrentText(v);
+    };
+    ui->txtIdAlerte->setText(a.getIdAlerte());
+    choisir(ui->cmbTypeAlerte, a.getTypeAlerte());
+    choisir(ui->cmbSeverite, a.getNiveauSeverite());
+    choisir(ui->cmbStatut, a.getStatut());
+    ui->cmbStation->setCurrentIndex(ui->cmbStation->findData(a.getIdStation().toInt()));
+    ui->dtEmission->setDateTime(a.getDateEmission());
+    ui->dtFin->setDateTime(a.getDateFin());
+    ui->txtDescription->setPlainText(a.getDescription());
 }
 
 void ModuleAlertesWidget::on_tableAlertes_clicked(const QModelIndex &index)
 {
-    if (index.isValid()) {
-        chargerLigneFormulaire(index.row());
-    }
+    chargerFormulaire(index.siblingAtColumn(0).data().toString());
 }
 
 void ModuleAlertesWidget::on_tableDashAlertes_clicked(const QModelIndex &index)
 {
-    if (index.isValid()) {
-        chargerLigneFormulaire(index.row());
-        ui->stackedWidget->setCurrentIndex(1); // Bascule vers le journal
-    }
+    ui->stackedWidget->setCurrentIndex(1); // Bascule vers le journal
+    chargerFormulaire(index.siblingAtColumn(0).data().toString());
 }
 
 void ModuleAlertesWidget::on_btnGenererId_clicked()
 {
-    int randNum = QRandomGenerator::global()->bounded(100, 999);
-    QString id = QString("ALT-%1-%2").arg(QDateTime::currentDateTime().toString("yyyy")).arg(randNum);
-    ui->txtIdAlerte->setText(id);
+    ui->txtIdAlerte->setText(Alerte::prochainId());
 }
 
 void ModuleAlertesWidget::on_btnViderChamps_clicked()
@@ -409,75 +386,60 @@ void ModuleAlertesWidget::on_btnViderChamps_clicked()
 // -------------------------------------------------------------
 // OPERATIONS CRUD
 // -------------------------------------------------------------
+bool ModuleAlertesWidget::lireFormulaire(Alerte &a)
+{
+    static const QRegularExpression formatId("^[A-Za-z0-9_-]{3,20}$");
+    const QString id = ui->txtIdAlerte->text().trimmed();
+    QString probleme;
+    if (!formatId.match(id).hasMatch())
+        probleme = "L'ID doit contenir 3 à 20 lettres, chiffres ou tirets (ex. ALT-2026-001).";
+    else if (ui->cmbStation->currentIndex() < 0)
+        probleme = "Choisissez une station.";
+    else if (ui->dtFin->dateTime() <= ui->dtEmission->dateTime())
+        probleme = "La date de fin doit être postérieure à la date d'émission.";
+    else if (ui->cmbStatut->currentText() == "En cours" && ui->dtFin->dateTime() < QDateTime::currentDateTime())
+        probleme = "Une alerte « En cours » doit finir dans le futur.";
+    if (!probleme.isEmpty()) {
+        QMessageBox::warning(this, "Validation", probleme);
+        return false;
+    }
+    a = Alerte(id, ui->cmbTypeAlerte->currentText(), ui->cmbSeverite->currentText(), ui->dtEmission->dateTime(),
+               ui->dtFin->dateTime(), ui->cmbStation->currentData().toString(), ui->cmbGouvernorat->currentText(),
+               ui->cmbStatut->currentText(), ui->txtDescription->toPlainText().trimmed());
+    return true;
+}
+
+void ModuleAlertesWidget::echec(const QString &action)
+{
+    QMessageBox::critical(this, "Erreur", action + " impossible.\n\n" + Alerte::derniereErreur());
+}
+
 void ModuleAlertesWidget::on_btnAjouter_clicked()
 {
-    QString id = ui->txtIdAlerte->text().trimmed();
-    QString station = ui->txtIdStation->text().trimmed();
-    QDateTime dEmis = ui->dtEmission->dateTime();
-    QDateTime dFin = ui->dtFin->dateTime();
-
-    if (id.isEmpty()) {
-        QMessageBox::warning(this, "Validation", "Veuillez renseigner un ID d'alerte unique.");
+    Alerte a;
+    if (!lireFormulaire(a)) return;
+    if (Alerte::existe(a.getIdAlerte())) {
+        QMessageBox::warning(this, "Conflit", QString("L'alerte %1 existe déjà : utilisez « Modifier » ou « Générer » un nouvel ID.")
+                                                  .arg(a.getIdAlerte()));
         return;
     }
-    if (station.isEmpty()) {
-        QMessageBox::warning(this, "Validation", "Veuillez renseigner une référence de station météorologique.");
-        return;
-    }
-    if (dFin <= dEmis) {
-        QMessageBox::warning(this, "Validation", "La Date de Fin doit être postérieure à la Date d'Émission.");
-        return;
-    }
-    if (Alerte::existe(id)) {
-        QMessageBox::warning(this, "Conflit", QString("Une alerte avec l'identifiant %1 existe déjà dans le registre.").arg(id));
-        return;
-    }
-
-    Alerte a(id,
-             ui->cmbTypeAlerte->currentText(),
-             ui->cmbSeverite->currentText(),
-             dEmis,
-             dFin,
-             station,
-             ui->cmbGouvernorat->currentText(),
-             ui->cmbStatut->currentText(),
-             ui->txtDescription->toPlainText().trimmed());
-
-    if (a.ajouter()) {
-        QMessageBox::information(this, "Succès", "L'alerte a été créée et déclenchée avec succès!");
-        animateBanner(QString("Nouvelle alerte %1 enregistrée avec succès.").arg(id), "#22c55e");
-        rafraichirTableau();
-        viderFormulaire();
-    } else {
-        QMessageBox::critical(this, "Erreur", "Échec de l'enregistrement de l'alerte dans la base.");
-    }
+    if (!a.ajouter()) return echec("Enregistrement");
+    animateBanner(QString("Alerte %1 enregistrée.").arg(a.getIdAlerte()), "#22c55e");
+    rafraichirTableau();
+    viderFormulaire();
 }
 
 void ModuleAlertesWidget::on_btnModifier_clicked()
 {
-    QString id = ui->txtIdAlerte->text().trimmed();
-    if (!Alerte::existe(id)) {
-        QMessageBox::warning(this, "Erreur", QString("Aucune alerte existante trouvée avec l'ID %1.").arg(id));
+    Alerte a;
+    if (!lireFormulaire(a)) return;
+    if (!Alerte::existe(a.getIdAlerte())) {
+        QMessageBox::warning(this, "Erreur", QString("Aucune alerte %1 : cliquez d'abord sur une ligne du tableau.").arg(a.getIdAlerte()));
         return;
     }
-
-    Alerte a(id,
-             ui->cmbTypeAlerte->currentText(),
-             ui->cmbSeverite->currentText(),
-             ui->dtEmission->dateTime(),
-             ui->dtFin->dateTime(),
-             ui->txtIdStation->text().trimmed(),
-             ui->cmbGouvernorat->currentText(),
-             ui->cmbStatut->currentText(),
-             ui->txtDescription->toPlainText().trimmed());
-
-    if (a.modifier()) {
-        QMessageBox::information(this, "Succès", "Alerte mise à jour avec succès!");
-        animateBanner(QString("Alerte %1 mise à jour.").arg(id), "#38bdf8");
-        rafraichirTableau();
-    } else {
-        QMessageBox::critical(this, "Erreur", "Impossible de mettre à jour l'alerte.");
-    }
+    if (!a.modifier()) return echec("Modification");
+    animateBanner(QString("Alerte %1 mise à jour.").arg(a.getIdAlerte()), "#38bdf8");
+    rafraichirTableau();
 }
 
 void ModuleAlertesWidget::on_btnSupprimer_clicked()
@@ -494,12 +456,11 @@ void ModuleAlertesWidget::on_btnSupprimer_clicked()
 
     if (reply == QMessageBox::Yes) {
         if (Alerte::supprimer(id)) {
-            QMessageBox::information(this, "Succès", "Alerte supprimée avec succès.");
             animateBanner(QString("Alerte %1 supprimée du registre.").arg(id), "#ef4444");
             rafraichirTableau();
             viderFormulaire();
         } else {
-            QMessageBox::critical(this, "Erreur", "Erreur lors de la suppression.");
+            echec("Suppression");
         }
     }
 }
@@ -513,11 +474,10 @@ void ModuleAlertesWidget::on_btnArchiver_clicked()
     }
 
     if (Alerte::archiver(id)) {
-        QMessageBox::information(this, "Archivage", QString("L'alerte %1 a été archivée avec succès.").arg(id));
         animateBanner(QString("Alerte %1 archivée.").arg(id), "#64748b");
         rafraichirTableau();
     } else {
-        QMessageBox::critical(this, "Erreur", "Échec de l'archivage.");
+        echec("Archivage");
     }
 }
 
@@ -529,62 +489,46 @@ void ModuleAlertesWidget::on_btnMettreAJourSeverite_clicked()
         return;
     }
 
-    QString currentSev = ui->cmbSeverite->currentText();
+    const QString currentSev = Alerte::charger(id).getNiveauSeverite();   // valeur en base, pas celle du formulaire
     QString nextSev = "Rouge";
     if (currentSev == "Jaune") nextSev = "Orange";
     else if (currentSev == "Orange") nextSev = "Rouge";
-    else if (currentSev == "Rouge") nextSev = "Jaune";
+    else if (currentSev == "Rouge") {
+        QMessageBox::information(this, "Sévérité", "Cette alerte est déjà au niveau maximal (Rouge).");
+        return;
+    }
 
     if (Alerte::mettreAJourSeverite(id, nextSev)) {
         ui->cmbSeverite->setCurrentText(nextSev);
-        QMessageBox::information(this, "Mise à Jour Sévérité", 
-            QString("Le niveau de sévérité de l'alerte %1 a été actualisé à : %2.").arg(id, nextSev));
         animateBanner(QString("Escalade de sévérité sur l'alerte %1 ➔ %2").arg(id, nextSev), "#f97316");
         rafraichirTableau();
     } else {
-        QMessageBox::critical(this, "Erreur", "Impossible de mettre à jour le niveau de sévérité.");
+        echec("Changement de sévérité");
     }
 }
 
 void ModuleAlertesWidget::on_btnTriggerAuto_clicked()
 {
-    struct EventSimule {
-        const char* type;
-        const char* sev;
-        const char* station;
-        const char* gouv;
-        const char* desc;
-    };
-
-    EventSimule events[] = {
-        {"Vent fort", "Rouge", "ST-01_BIZ", "Bizerte", "Déclenchement automatique : Anémomètre capteur nord mesurant 108 km/h (> seuil critique 90 km/h)."},
-        {"Sirocco/Canicule", "Rouge", "ST-12_TOZ", "Tozeur", "Déclenchement automatique : Capteur thermo-hygrométrique mesurant 48.2°C (> seuil canicule extrême)."},
-        {"Tempête", "Orange", "ST-05_SOU", "Sousse", "Déclenchement automatique : Baromètre en chute brutale (-6 hPa/3h) et détection de foudre intense."},
-        {"Gel", "Orange", "ST-04_JEN", "Jendouba", "Déclenchement automatique : Température au sol mesurée à -1.5°C avec rosée négative."}
-    };
-
-    int index = QRandomGenerator::global()->bounded(4);
-    const EventSimule &ev = events[index];
-
-    int randNum = QRandomGenerator::global()->bounded(100, 999);
-    QString autoId = QString("ALT-%1-%2").arg(QDateTime::currentDateTime().toString("yyyy")).arg(randNum);
-
-    Alerte a(autoId, ev.type, ev.sev,
-             QDateTime::currentDateTime(),
-             QDateTime::currentDateTime().addDays(1),
-             ev.station, ev.gouv, "En cours", ev.desc);
-
-    if (a.ajouter()) {
-        playAlertSound();
-        animateBanner(QString("🚨 ALERTE AUTOMATIQUE : %1 (%2) — Station %3").arg(autoId, ev.type, ev.station), "#ef4444");
-        QMessageBox::warning(this, "⚡ Alerte Déclenchée Automatiquement !", 
-            QString("Le système de veille a détecté un franchissement de seuil critique :\n\n"
-                    "• Alerte : %1\n"
-                    "• Risque : %2 (Niveau %3)\n"
-                    "• Station : %4 (%5)\n"
-                    "• Cause : %6").arg(autoId, ev.type, ev.sev, ev.station, ev.gouv, ev.desc));
-        rafraichirTableau();
+    // Demonstration : un evenement type sur une vraie station ; les vraies mesures passent par la page Station Arduino
+    static const struct { const char *type, *sev, *desc; } evenements[] = {
+        {"Vent fort", "Rouge", "Vent mesuré à 108 km/h (seuil critique : 90 km/h)."},
+        {"Sirocco/Canicule", "Rouge", "Température mesurée à 48,2 °C (seuil de canicule dépassé)."},
+        {"Tempête", "Orange", "Pression en chute brutale (-6 hPa en 3 h) et orage."},
+        {"Gel", "Orange", "Température au sol mesurée à -1,5 °C."}};
+    if (ui->cmbStation->count() == 0) {
+        QMessageBox::warning(this, "Simulation", "Aucune station dans la base : impossible de déclencher une alerte.");
+        return;
     }
+    const auto &ev = evenements[QRandomGenerator::global()->bounded(4)];
+    const int i = QRandomGenerator::global()->bounded(ui->cmbStation->count());
+    const QDateTime maintenant = QDateTime::currentDateTime();
+    Alerte a(Alerte::prochainId(), ev.type, ev.sev, maintenant, maintenant.addDays(1),
+             ui->cmbStation->itemData(i).toString(), ui->cmbStation->itemData(i, Qt::UserRole + 1).toString(),
+             "En cours", QString("Simulation : ") + ev.desc);
+    if (!a.ajouter()) return echec("Déclenchement");
+    playAlertSound();
+    animateBanner(QString("🚨 %1 : %2 (%3), station %4").arg(a.getIdAlerte(), ev.type, ev.sev, ui->cmbStation->itemText(i)), "#ef4444");
+    rafraichirTableau();
 }
 
 // -------------------------------------------------------------
@@ -612,24 +556,14 @@ void ModuleAlertesWidget::on_cmbFiltreStatut_currentTextChanged(const QString &)
 
 void ModuleAlertesWidget::on_btnTriSeverite_clicked()
 {
-    QSqlQueryModel *model = Alerte::trier("severite", "ROUGE_FIRST");
-    ui->tableAlertes->setModel(model);
-    ui->tableAlertes->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    if (ui->tableAlertes->horizontalHeader()->count() > 8) {
-        ui->tableAlertes->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Stretch);
-    }
-    animateBanner("Tri appliqué : Priorité absolue aux niveaux de sévérité Rouge & Orange.", "#f97316");
+    m_triSeverite = true;                       // conserve avec les filtres et les rechargements
+    rafraichirTableau();
 }
 
 void ModuleAlertesWidget::on_btnTriDate_clicked()
 {
-    QSqlQueryModel *model = Alerte::trier("date", "DESC");
-    ui->tableAlertes->setModel(model);
-    ui->tableAlertes->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    if (ui->tableAlertes->horizontalHeader()->count() > 8) {
-        ui->tableAlertes->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Stretch);
-    }
-    animateBanner("Tri appliqué : Classement chronologique par date d'émission la plus récente.", "#0284c7");
+    m_triSeverite = false;
+    rafraichirTableau();
 }
 
 // -------------------------------------------------------------
@@ -638,7 +572,7 @@ void ModuleAlertesWidget::on_btnTriDate_clicked()
 void ModuleAlertesWidget::on_btnExportPDF_clicked()
 {
     QString filePath = QFileDialog::getSaveFileName(this, "Exporter le journal des alertes en PDF", 
-                                                    "Journal_Alertes_SWM_2026.pdf", 
+                                                    QString("Journal_Alertes_SWM_%1.pdf").arg(QDate::currentDate().year()), 
                                                     "Documents PDF (*.pdf)");
     if (filePath.isEmpty()) return;
 
@@ -690,7 +624,6 @@ void ModuleAlertesWidget::on_btnRefreshStats_clicked()
         statsViewWidget->refreshData(annee);
     }
     rafraichirIndicateurs();
-    QMessageBox::information(this, "Graphique Actualisé", "Les données statistiques par gouvernorat ont été actualisées.");
 }
 
 // -------------------------------------------------------------
@@ -797,22 +730,22 @@ void ModuleAlertesWidget::on_btnCalculerPrediction_clicked()
 
     // Ajustement visuel des badges en thème Daylight Clear
     if (res.niveauSeveriteAlerte == "Rouge") {
-        ui->frameBadgeRisque->setStyleSheet("background-color: #fef2f2; border: 2px solid #ef4444; border-radius: 8px; padding: 12px;");
+        ui->frameBadgeRisque->setStyleSheet("#frameBadgeRisque { background-color: #fef2f2; border: 2px solid #ef4444; border-radius: 8px; padding: 12px; }");
         ui->lblRisqueIcon->setText("🚨");
         ui->lblNiveauRisqueText->setStyleSheet("font-size: 16px; font-weight: bold; color: #b91c1c;");
         ui->lblProbabiliteText->setStyleSheet("font-size: 12px; color: #7f1d1d;");
     } else if (res.niveauSeveriteAlerte == "Orange") {
-        ui->frameBadgeRisque->setStyleSheet("background-color: #fff7ed; border: 2px solid #f97316; border-radius: 8px; padding: 12px;");
+        ui->frameBadgeRisque->setStyleSheet("#frameBadgeRisque { background-color: #fff7ed; border: 2px solid #f97316; border-radius: 8px; padding: 12px; }");
         ui->lblRisqueIcon->setText("⚠️");
         ui->lblNiveauRisqueText->setStyleSheet("font-size: 16px; font-weight: bold; color: #c2410c;");
         ui->lblProbabiliteText->setStyleSheet("font-size: 12px; color: #9a3412;");
     } else if (res.niveauSeveriteAlerte == "Jaune") {
-        ui->frameBadgeRisque->setStyleSheet("background-color: #fefce8; border: 2px solid #eab308; border-radius: 8px; padding: 12px;");
+        ui->frameBadgeRisque->setStyleSheet("#frameBadgeRisque { background-color: #fefce8; border: 2px solid #eab308; border-radius: 8px; padding: 12px; }");
         ui->lblRisqueIcon->setText("⚡");
         ui->lblNiveauRisqueText->setStyleSheet("font-size: 16px; font-weight: bold; color: #a16207;");
         ui->lblProbabiliteText->setStyleSheet("font-size: 12px; color: #854d0e;");
     } else {
-        ui->frameBadgeRisque->setStyleSheet("background-color: #f0fdf4; border: 2px solid #10b981; border-radius: 8px; padding: 12px;");
+        ui->frameBadgeRisque->setStyleSheet("#frameBadgeRisque { background-color: #f0fdf4; border: 2px solid #10b981; border-radius: 8px; padding: 12px; }");
         ui->lblRisqueIcon->setText("✅");
         ui->lblNiveauRisqueText->setStyleSheet("font-size: 16px; font-weight: bold; color: #15803d;");
         ui->lblProbabiliteText->setStyleSheet("font-size: 12px; color: #166534;");
@@ -834,12 +767,13 @@ void ModuleAlertesWidget::on_btnDeclencherAlerteGel_clicked()
         return;
     }
 
-    QString comboText = ui->cmbStationCible->currentText();
-    QString station = comboText.section(' ', 0, 0);
-    QString gouv = comboText.section('(', 1, 1).section(" -", 0, 0);
-
-    int randNum = QRandomGenerator::global()->bounded(100, 999);
-    QString newId = QString("ALT-%1-%2").arg(QDateTime::currentDateTime().toString("yyyy")).arg(randNum);
+    if (ui->cmbStationCible->currentIndex() < 0) {
+        QMessageBox::warning(this, "Alerte gel", "Choisissez une station.");
+        return;
+    }
+    const QString station = ui->cmbStationCible->currentData().toString();
+    const QString gouv = ui->cmbStationCible->currentData(Qt::UserRole + 1).toString();
+    const QString newId = Alerte::prochainId();
 
     QDateTime dEmis = QDateTime::currentDateTime();
     QDateTime dFin = dEmis.addSecs(10 * 3600);
@@ -850,24 +784,18 @@ void ModuleAlertesWidget::on_btnDeclencherAlerteGel_clicked()
         playAlertSound();
         animateBanner(QString("🚨 Alerte Gel %1 déclenchée pour la région de %2 !").arg(newId, gouv), "#ef4444");
 
-        QMessageBox::information(this, "Alerte Gel Déclenchée", 
-            QString("L'alerte pour Risque de Gel Nocturne a été enregistrée avec succès :\n\n"
-                    "• ID : %1\n"
-                    "• Région : %2 (%3)\n"
-                    "• Niveau : %4\n"
-                    "• T° Min. Prévue : %5 °C\n\n"
-                    "La Protection Civile et les services régionaux sont notifiés.").arg(newId, gouv, station, res.niveauSeveriteAlerte).arg(res.tMinEstimee, 0, 'f', 1));
 
         rafraichirTableau();
         ui->stackedWidget->setCurrentIndex(1); // Retour au journal des alertes
     } else {
-        QMessageBox::critical(this, "Erreur", "Impossible de déclencher l'alerte Gel.");
+        echec("Déclenchement");
     }
 }
 
 
 void ModuleAlertesWidget::rafraichirDonnees()
 {
+    chargerStations();
+    if (!Alerte::existe(ui->txtIdAlerte->text())) on_btnGenererId_clicked();
     rafraichirTableau();
-    rafraichirIndicateurs();
 }

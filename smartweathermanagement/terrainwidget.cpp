@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QFontDatabase>
 #include <QTimer>
+#include <QShortcut>
 #include <QTime>
 
 namespace {
@@ -291,9 +292,25 @@ TerrainWidget::TerrainWidget(QWidget *parent)
         m_etatLiaison->setToolTip(message);
         m_etatLiaison->setStyleSheet(ok ? "color:#2E7D32; font-weight:bold;" : "color:#C62828; font-weight:bold;");
         m_btnLiaison->setText(ok ? "Déconnecter" : "Connecter");
+        if (ok) {                                   // afficher le port trouve
+            m_port->clear();
+            m_port->addItems(Arduino::available_ports());
+            m_port->setCurrentText(m_arduino->getarduino_port_name());
+        }
         journaliser(message);
     });
     connect(m_arduino, &Arduino::lineReceived, this, &TerrainWidget::traiterLigne);
+    // Notre carte (badge + boutons + coffret) se reconnait a ses messages, quel que soit son port COM
+    m_arduino->connecter_auto({"PRET", "RC522", "BADGE;", "ARRIVE;", "FIN;"});
+
+    // Clavier en secours des boutons : V = ARRIVEE, R = FIN. La lettre part a la carte, qui agit comme
+    // pour un vrai appui (meme badge, meme delai) ; les vrais boutons marchent toujours en meme temps.
+    // Actif quand la page Terrain est affichee ; la saisie dans un champ texte n'est pas interceptee.
+    for (auto [touche, bouton] : {std::pair{'V', "ARRIVÉE"}, std::pair{'R', "FIN"}})
+        connect(new QShortcut(QKeySequence(QString(touche)), this), &QShortcut::activated, this, [this, touche, bouton] {
+            if (m_arduino->write_to_arduino(QByteArray(1, touche)) != 0)
+                journaliser(QString("Touche %1 (%2) : carte Arduino non connectée.").arg(touche).arg(bouton));
+        });
 
     connect(m_liste, &QListWidget::currentRowChanged, this, [this] { majEtapes(); majChrono(); });
     connect(m_minuteur, &QTimer::timeout, this, &TerrainWidget::majChrono);

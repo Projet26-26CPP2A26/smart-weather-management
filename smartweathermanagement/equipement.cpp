@@ -1,4 +1,6 @@
 #include "equipement.h"
+#include "connection.h"
+#include "uicommun.h"
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QRegularExpression>
@@ -74,7 +76,7 @@ bool Equipement::ajouter()
     q.bindValue(":date", date_installation);
     q.bindValue(":statut", statut);
     q.bindValue(":station", id_station);
-    if (!q.exec()) { g_erreur = q.lastError().text(); return false; }
+    if (!q.exec()) { g_erreur = texteErreur(q.lastError()); return false; }
     return true;
 }
 
@@ -143,7 +145,7 @@ bool Equipement::modifier()
     q.bindValue(":statut", statut);
     q.bindValue(":station", id_station);
     q.bindValue(":id", id_equipement);
-    if (!q.exec()) { g_erreur = q.lastError().text(); return false; }
+    if (!q.exec()) { g_erreur = texteErreur(q.lastError()); return false; }
     return q.numRowsAffected() > 0;
 }
 
@@ -152,7 +154,7 @@ bool Equipement::supprimer(int id)
     QSqlQuery q;
     q.prepare("DELETE FROM EQUIPEMENT WHERE ID_EQUIPEMENT = :id");
     q.bindValue(":id", id);
-    if (!q.exec()) { g_erreur = q.lastError().text(); return false; }
+    if (!q.exec()) { g_erreur = texteErreur(q.lastError()); return false; }
     return q.numRowsAffected() > 0;
 }
 
@@ -182,7 +184,7 @@ bool Equipement::exporterPdf(const QString &fichier, const QString &recherche, c
     for (int r = 0; r < m->rowCount(); ++r) {
         html += (r % 2) ? "<tr bgcolor='#F4F8FC'>" : "<tr>";
         for (int c = 0; c < 8; ++c)
-            html += "<td>" + m->data(m->index(r, c)).toString().toHtmlEscaped() + "</td>";
+            html += "<td>" + texteCellule(m->data(m->index(r, c))).toHtmlEscaped() + "</td>";
         html += "</tr>";
     }
     html += "</table>";
@@ -276,7 +278,7 @@ QList<TechnicienPropose> Equipement::techniciensPour(int idEquipement)
               "WHERE q.ID_EQUIPEMENT = :id AND e.STATUT = 'Actif' "
               "ORDER BY CASE WHEN UPPER(e.POSTE) LIKE '%TECH%' THEN 0 ELSE 1 END, MEME_REGION DESC, CHARGE, e.ID_EMPLOYE");
     q.bindValue(":id", idEquipement);
-    if (!q.exec()) { g_erreur = q.lastError().text(); return liste; }
+    if (!q.exec()) { g_erreur = texteErreur(q.lastError()); return liste; }
     while (q.next())
         liste.append({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
                       q.value(4).toInt(), q.value(5).toInt() == 1, q.value(6).toInt() > 0});
@@ -356,7 +358,7 @@ bool Equipement::creerInterventionPanne(int idEquipement, int idTechnicien, cons
     // Tout ou rien : intervention + lien + statut de l'equipement
     if (!i.exec() || !l.exec() || !u.exec()) {
         for (const QSqlQuery *x : {&i, &l, &u})
-            if (x->lastError().isValid()) { g_erreur = x->lastError().text(); break; }
+            if (x->lastError().isValid()) { g_erreur = texteErreur(x->lastError()); break; }
         db.rollback();
         message = "Création impossible : " + g_erreur;
         return false;
@@ -404,7 +406,7 @@ bool Equipement::modifierIntervention(int idIntervention, int idTechnicien, cons
     u.bindValue(":plan", prevue);
     u.bindValue(":id", idIntervention);
     if (!u.exec() || u.numRowsAffected() != 1) {
-        message = "Modification impossible : " + u.lastError().text();
+        message = "Modification impossible : " + texteErreur(u.lastError());
         return false;
     }
     message = QString("Intervention n°%1 modifiée : %2, priorité %3, prévue le %4.")
@@ -424,7 +426,7 @@ QList<HistoriqueIntervention> Equipement::historique(int idEquipement)
               "JOIN EMPLOYE e ON e.ID_EMPLOYE = i.ID_EMPLOYE "
               "WHERE ie.ID_EQUIPEMENT = :id ORDER BY NVL(i.DATE_DEBUT, i.DATE_PLANIFIEE) DESC, i.ID_INTERVENTION DESC");
     q.bindValue(":id", idEquipement);
-    if (!q.exec()) { g_erreur = q.lastError().text(); return liste; }
+    if (!q.exec()) { g_erreur = texteErreur(q.lastError()); return liste; }
     while (q.next())
         liste.append({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
                       q.value(4).toString(), q.value(5).isNull() ? -1 : q.value(5).toInt(), q.value(6).toString(),

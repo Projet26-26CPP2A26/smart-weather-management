@@ -58,8 +58,13 @@ private:
     QTimer         *m_timerRefresh   = nullptr;
     bool            m_alerteActive   = false;
     bool            m_ventilActive   = false;
+    bool            m_ventilAuto     = false;   // ventilation demarree par le seuil (et non a la main)
+    bool            m_alarmeCoupee   = false;   // coupee a la main pendant l'incident en cours
+    bool            m_ventilCoupee   = false;
+    bool            m_simulation     = false;   // releve fabrique par « Simuler un relevé »
 
     // ── Widgets UI ──────────────────────────────────────────────────────────
+    QComboBox      *m_cmbStation       = nullptr;
     QComboBox      *m_cmbPort          = nullptr;
     QPushButton    *m_btnConnecter     = nullptr;
     QLabel         *m_lblStatut        = nullptr;

@@ -110,7 +110,13 @@ private:
     void animateBanner(const QString &message, const QString &styleColor);
     void playAlertSound();
     void viderFormulaire();
-    void chargerLigneFormulaire(int row);
+    void chargerFormulaire(const QString &id);
+    void chargerStations();
+    bool lireFormulaire(Alerte &a);              // false si la saisie est invalide (message deja affiche)
+    void echec(const QString &action);           // affiche l'erreur Oracle
+
+    QSqlQueryModel *m_alertes = nullptr, *m_dernieres = nullptr;
+    bool m_triSeverite = false;
 };
 
 #endif // MODULEALERTESWIDGET_H

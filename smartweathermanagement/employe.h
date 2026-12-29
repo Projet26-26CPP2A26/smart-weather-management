@@ -71,6 +71,7 @@ public:
     static QSqlQueryModel* trier(const QString &critere, const QString &ordre = "ASC");
     static QSqlQueryModel* rechercher(const QString &texte, const QString &critere = "Nom", const QString &tri = "Nom", const QString &ordre = "ASC");
     static bool existe(const QString &id);
+    static int nombreInterventions(const QString &id, bool ouvertes = false);
 
     // Méthodes Métier (Journal d'audit & Traçabilité RH)
     static bool logAction(const QString &action, const QString &details, const QString &utilisateur = "admin");

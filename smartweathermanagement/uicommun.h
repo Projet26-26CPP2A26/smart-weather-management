@@ -37,6 +37,9 @@ inline QPair<QColor, QColor> couleursStatut(const QString &v)
         {"Planifiée", {"#E3F2FD", "#1565C0"}},     {"Moyenne", {"#E3F2FD", "#1565C0"}},
         {"BADGE", {"#E3F2FD", "#1565C0"}},         {"ARRIVE", {"#FFF3E0", "#E65100"}},
         {"FIN", {"#E8F5E9", "#2E7D32"}},           {"Bon", {"#E8F5E9", "#2E7D32"}},
+        {"Rouge", {"#FDECEA", "#C62828"}}, {"Orange", {"#FFF3E0", "#E65100"}}, {"Jaune", {"#FFF8E1", "#8D6E00"}},
+        {"Active", {"#E8F5E9", "#2E7D32"}},        {"En congé", {"#FFF3E0", "#E65100"}},
+        {"Stagiaire", {"#E3F2FD", "#1565C0"}},
         {"Recommandé", {"#E0F2F1", "#00796B"}}};
     return c.value(v, {QColor("#ECEFF1"), QColor("#546E7A")});
 }
@@ -48,6 +51,26 @@ inline QString stylePastille(const QString &v)
     return QString("background:%1; color:%2; border-radius:9px; padding:2px 10px; font-weight:bold; font-size:9pt;")
         .arg(c.first.name(), c.second.name());
 }
+
+// Valeur d'une cellule a l'ecran et dans les exports (CSV, PDF) : une date Oracle donne sinon « 2021-01-18T00:00:00.000 »
+inline QString texteCellule(const QVariant &v)
+{
+    if (v.typeId() == QMetaType::QDate) return v.toDate().toString("dd/MM/yyyy");
+    if (v.typeId() != QMetaType::QDateTime) return v.toString();
+    const QDateTime d = v.toDateTime();
+    return d.toString(d.time() == QTime(0, 0) ? "dd/MM/yyyy" : "dd/MM/yyyy HH:mm");
+}
+
+class Cellule : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QString displayText(const QVariant &v, const QLocale &l) const override
+    {
+        const bool date = v.typeId() == QMetaType::QDate || v.typeId() == QMetaType::QDateTime;
+        return date ? texteCellule(v) : QStyledItemDelegate::displayText(v, l);
+    }
+};
 
 // Dessine la cellule comme une pastille arrondie coloree
 class Pastille : public QStyledItemDelegate
@@ -65,7 +88,8 @@ public:
         const auto c = couleursStatut(texte);
         QFont f = o.font;
         f.setBold(true);
-        f.setPointSizeF(f.pointSizeF() * 0.85);
+        if (f.pixelSize() > 0) f.setPixelSize(qRound(f.pixelSize() * 0.85));   // police fixee en px par une feuille de style
+        else f.setPointSizeF(f.pointSizeF() * 0.85);
         const int l = QFontMetrics(f).horizontalAdvance(texte) + 20;
         const QRect r(o.rect.left() + 6, o.rect.center().y() - 11, qMin(l, o.rect.width() - 8), 22);
         p->save();
@@ -115,10 +139,9 @@ inline void menuColonnes(QTableView *t, const QPoint &positionGlobale)
 
 // Tableau epure : lignes hautes, pas de grille, colonnes ajustees au contenu, une colonne etiree.
 // colonnesPastille : dessinees en pastilles ; cachees : masquees par defaut (reaffichables).
-inline QTableView *nouvelleTable(QAbstractItemModel *m, int colonneEtiree,
-                                 const QList<int> &colonnesPastille = {}, const QSet<int> &cachees = {})
+inline void habillerTable(QTableView *t, QAbstractItemModel *m, int colonneEtiree,
+                          const QList<int> &colonnesPastille = {}, const QSet<int> &cachees = {})
 {
-    auto *t = new QTableView;
     t->setModel(m);
     t->setEditTriggers(QAbstractItemView::NoEditTriggers);
     t->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -135,6 +158,7 @@ inline QTableView *nouvelleTable(QAbstractItemModel *m, int colonneEtiree,
     t->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     t->horizontalHeader()->setStretchLastSection(false);
     t->horizontalHeader()->setToolTip("Clic droit : choisir les colonnes affichées");
+    t->setItemDelegate(new Cellule(t));
     auto *pastille = new Pastille(t);
     for (int c : colonnesPastille) t->setItemDelegateForColumn(c, pastille);
     t->setProperty("cachees", QVariant::fromValue(cachees));
@@ -149,6 +173,12 @@ inline QTableView *nouvelleTable(QAbstractItemModel *m, int colonneEtiree,
     QObject::connect(t->horizontalHeader(), &QHeaderView::customContextMenuRequested, t, [t](const QPoint &p) {
         menuColonnes(t, t->horizontalHeader()->mapToGlobal(p));
     });
+}
+inline QTableView *nouvelleTable(QAbstractItemModel *m, int colonneEtiree,
+                                 const QList<int> &colonnesPastille = {}, const QSet<int> &cachees = {})
+{
+    auto *t = new QTableView;
+    habillerTable(t, m, colonneEtiree, colonnesPastille, cachees);
     return t;
 }
 

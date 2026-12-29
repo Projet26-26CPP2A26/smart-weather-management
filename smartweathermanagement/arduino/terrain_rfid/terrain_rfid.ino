@@ -1,5 +1,5 @@
 // SmartWeather : INPUT = badge RC522 + 2 boutons | OUTPUT = servo 360 du coffret, PILOTE PAR QT
-// Arduino -> Qt : BADGE;UID  ARRIVE;UID  FIN;UID      Qt -> Arduino : O (ouvrir)  F (fermer)
+// Arduino -> Qt : BADGE;UID  ARRIVE;UID  FIN;UID      Qt -> Arduino : O (ouvrir)  F (fermer)  V (= bouton ARRIVEE)  R (= bouton FIN)
 // L'Arduino ne decide rien : Qt verifie le badge dans Oracle puis ordonne au moteur de tourner.
 #include <SPI.h>
 #include <MFRC522.h>
@@ -67,6 +67,7 @@ void loop() {
   if (millis() - reinit > 30000) { rfid.PCD_Init(); reinit = millis(); }
 
   // ---- INPUT : boutons (un appui par badge ; sans badge on envoie "ARRIVE;" et Qt affiche le refus) ----
-  if (appuye(BTN_ARRIVE)) { Serial.println("ARRIVE;" + uid); uid = ""; }
-  if (appuye(BTN_FIN))    { Serial.println("FIN;" + uid);    uid = ""; }
+  // Touches V / R du clavier (envoyees par Qt, ou tapees dans le moniteur serie) = memes boutons, en secours
+  if (appuye(BTN_ARRIVE) || c == 'V') { Serial.println("ARRIVE;" + uid); uid = ""; }
+  if (appuye(BTN_FIN)    || c == 'R') { Serial.println("FIN;" + uid);    uid = ""; }
 }

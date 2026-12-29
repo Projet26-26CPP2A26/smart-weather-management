@@ -1,4 +1,5 @@
 #include "terrain.h"
+#include "connection.h"
 #include <QSqlQuery>
 #include <QSqlQueryModel>
 #include <QSqlDatabase>
@@ -18,7 +19,7 @@ bool executer(const QString &sql, int idIntervention, QString &erreur)
     q.prepare(sql);
     q.bindValue(":i", idIntervention);
     if (q.exec()) return true;
-    erreur = q.lastError().text();
+    erreur = texteErreur(q.lastError());
     return false;
 }
 
@@ -118,7 +119,7 @@ ResultatTerrain Terrain::traiter(const QString &ligne, int idChoisi)
               "FROM BADGE_RFID b JOIN EMPLOYE e ON e.ID_EMPLOYE = b.ID_EMPLOYE WHERE b.UID_BADGE = :uid");
     b.bindValue(":uid", r.uid);
     if (sansBadge) refus = "Aucun badge lu : passez votre badge, puis appuyez sur le bouton (dans les 2 minutes).";
-    else if (!b.exec()) erreur = b.lastError().text();
+    else if (!b.exec()) erreur = texteErreur(b.lastError());
     else if (!b.next()) refus = "Badge inconnu : attribuez-le à un employé.";
     else {
         r.idEmploye = b.value(1).toInt();
@@ -195,11 +196,11 @@ ResultatTerrain Terrain::traiter(const QString &ligne, int idChoisi)
         j.bindValue(":res", r.accepte ? "ACCEPTE" : "REFUSE");
         j.bindValue(":ordre", r.ordre.isNull() ? QVariant(QMetaType::fromType<QString>()) : QVariant(QString(r.ordre)));
         j.bindValue(":motif", r.message.left(200));
-        if (!j.exec()) erreur = j.lastError().text();
+        if (!j.exec()) erreur = texteErreur(j.lastError());
     }
 
     if (!erreur.isEmpty() || !db.commit()) {
-        if (erreur.isEmpty()) erreur = db.lastError().text();
+        if (erreur.isEmpty()) erreur = texteErreur(db.lastError());
         db.rollback();
         r.accepte = r.baseModifiee = false;
         r.ordre = QChar();                                  // rien en base -> le moteur ne bouge pas
@@ -300,7 +301,7 @@ bool Terrain::attribuerBadge(const QString &uid, int idEmploye, QString &message
         ok = q.exec();
     }
     message = ok ? QString("Badge %1 %2.").arg(u, nouveau ? "enregistré et attribué" : "réattribué et activé")
-                 : "Attribution impossible : " + q.lastError().text();
+                 : "Attribution impossible : " + texteErreur(q.lastError());
     return ok;
 }
 

@@ -46,13 +46,14 @@ public:
     static bool archiver(const QString &id);
     static bool existe(const QString &id);
 
-    // Fonctionnalités de recherche, affichage et tri
-    static QSqlQueryModel* afficher();
-    static QSqlQueryModel* rechercher(const QString &terme, 
-                                      const QString &typeFiltre = "Tous", 
-                                      const QString &severiteFiltre = "Tous", 
-                                      const QString &statutFiltre = "Tous");
-    static QSqlQueryModel* trier(const QString &critere, const QString &ordre = "ASC");
+    static Alerte charger(const QString &id);        // idAlerte vide si introuvable
+    static QString prochainId();
+    static void expirer();                           // « En cours » dont la fin est passee -> « Expirée »
+    static QString derniereErreur();
+
+    // Remplit le modele (filtre vide = tous) ; tri par date, ou par severite puis date
+    static void rechercher(QSqlQueryModel *model, const QString &terme = {}, const QString &type = {},
+                           const QString &severite = {}, const QString &statut = {}, bool parSeverite = false);
 
     // Fonctionnalités d'exportation
     static bool exporterTXT(const QString &cheminFichier);
@@ -60,18 +61,19 @@ public:
 
     // Statistiques pour graphiques
     static QMap<QString, int> statistiquesParGouvernorat(int annee = 2026);
-    static QMap<QString, int> statistiquesParSeverite();
+    static QMap<QString, int> statistiquesParSeverite(int annee = 0);   // 0 = toutes les années
     static QMap<QString, int> statistiquesParType();
     static int compterAlertesEnCours();
     static int compterAlertesCritiques();
 
 private:
+    bool enregistrer(const QString &sql);
     QString idAlerte;
     QString typeAlerte;      // Gel, Sirocco/Canicule, Tempête, Vent fort
     QString niveauSeverite;  // Jaune, Orange, Rouge
     QDateTime dateEmission;
     QDateTime dateFin;
-    QString idStation;
+    QString idStation;       // STATION.ID_STATION
     QString gouvernorat;
     QString statut;          // En cours, Expirée, Archivée
     QString description;

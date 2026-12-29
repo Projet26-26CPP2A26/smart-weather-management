@@ -31,7 +31,7 @@ void StatsView::refreshData(int annee)
 {
     m_annee = annee;
     m_donneesGouv = Alerte::statistiquesParGouvernorat(m_annee);
-    m_donneesSev = Alerte::statistiquesParSeverite();
+    m_donneesSev = Alerte::statistiquesParSeverite(m_annee);
     m_donneesTypes = Alerte::statistiquesParType();
     update(); // Déclenche un réaffichage via paintEvent()
 }
@@ -91,7 +91,7 @@ void StatsView::drawBarChart(QPainter &p, const QRect &rect)
     titleFont.setBold(true);
     p.setFont(titleFont);
     p.drawText(rect.adjusted(20, 15, -20, 0), Qt::AlignLeft | Qt::AlignTop, 
-               QString("📊 Nombre d'Alertes Météorologiques par Gouvernorat (Année %1)").arg(m_annee));
+               QString("📊 Alertes par gouvernorat (%1)").arg(m_annee));
 
     // Cas où aucune donnée n'est enregistrée
     if (m_donneesGouv.isEmpty()) {
@@ -108,7 +108,7 @@ void StatsView::drawBarChart(QPainter &p, const QRect &rect)
     for (int v : m_donneesGouv) {
         if (v > maxVal) maxVal = v;
     }
-    maxVal = std::max(maxVal, 5); // Échelle minimale de 5 unités
+    maxVal = (std::max(maxVal, 4) + 3) / 4 * 4; // multiple de 4 : les 4 graduations tombent sur des entiers
 
     // Zone utile pour le graphique
     int chartLeft = rect.left() + 50;
@@ -200,7 +200,7 @@ void StatsView::drawDonutSeverity(QPainter &p, const QRect &rect)
     titleFont.setPointSize(12);
     titleFont.setBold(true);
     p.setFont(titleFont);
-    p.drawText(rect.adjusted(15, 15, -15, 0), Qt::AlignLeft | Qt::AlignTop, "🍩 Répartition par Sévérité");
+    p.drawText(rect.adjusted(15, 15, -15, 0), Qt::AlignLeft | Qt::AlignTop, QString("🍩 Par sévérité (%1)").arg(m_annee));
 
     int total = 0;
     for (int v : m_donneesSev) total += v;
