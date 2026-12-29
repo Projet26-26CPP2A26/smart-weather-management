@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "author": "Smart Weather",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-arduino-uno", "id": "uno", "top": 0, "left": 0, "attrs": {} },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "ultrasonic1",
+      "top": -160,
+      "left": 120,
+      "attrs": { "distance": "20" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": -110,
+      "left": -130,
+      "attrs": { "color": "blue", "label": "KY-003 aimant", "bounce": "0" }
+    },
+    { "type": "wokwi-servo", "id": "servo1", "top": 230, "left": 360, "attrs": {} }
+  ],
+  "connections": [
+    [ "uno:TX", "$serialMonitor:RX", "", [] ],
+    [ "uno:RX", "$serialMonitor:TX", "", [] ],
+    [ "ultrasonic1:VCC", "uno:5V", "red", [] ],
+    [ "ultrasonic1:GND", "uno:GND.1", "black", [] ],
+    [ "ultrasonic1:TRIG", "uno:9", "green", [] ],
+    [ "ultrasonic1:ECHO", "uno:10", "orange", [] ],
+    [ "btn1:1.l", "uno:2", "blue", [] ],
+    [ "btn1:2.l", "uno:GND.1", "black", [] ],
+    [ "servo1:V+", "uno:5V", "red", [] ],
+    [ "servo1:GND", "uno:GND.2", "black", [] ],
+    [ "servo1:PWM", "uno:6", "yellow", [] ]
+  ],
+  "dependencies": {}
+}

@@ -38,6 +38,14 @@ public:
     bool detecterAlerte(const ReleverMeteo &r) const;
     bool synchroniserAlertes(const ReleverMeteo &r, bool simulation = false);   // ouvre / clôture dans ALERTES
 
+    // Ouvre, aggrave ou clôture l'alerte d'une carte (« Station Arduino », « Station vent et pluie »)
+    bool tenirAlerte(const QString &carte, bool simulation, const QString &type, bool depasse, bool normal,
+                     const QString &severite, const QString &detail);
+
+    // ── Station vent et pluie (Yassine et Aws) ─────────────────────────────
+    bool enregistrerVentPluie(double vent, double pluie);
+    static void afficherVentPluie(QSqlQueryModel *model, int station);
+
     // ── Parsing ligne série ────────────────────────────────────────────────
     // "T:28.50,H:65.30,R:120,GEL:0" → true + valeurs remplies
     static bool parseLigneSerie(const QString &ligne,

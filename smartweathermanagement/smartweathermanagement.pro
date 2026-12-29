@@ -18,7 +18,8 @@ SOURCES += \
     equipement.cpp \
     equipementwindow.cpp \
     terrain.cpp \
-    terrainwidget.cpp
+    terrainwidget.cpp \
+    ventpluiewidget.cpp
 
 HEADERS += \
     employe.h \
@@ -37,6 +38,7 @@ HEADERS += \
     equipementwindow.h \
     terrain.h \
     terrainwidget.h \
+    ventpluiewidget.h \
     uicommun.h
 
 FORMS += \

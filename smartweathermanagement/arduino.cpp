@@ -86,7 +86,7 @@ void Arduino::essaiSuivant()
     serial->setDataTerminalReady(true);
     arduino_port_name = p;
     enEssai = true;
-    essai->start(4500);                         // demarrage Arduino ~2 s + premieres lignes
+    essai->start(6000);                         // demarrage ~2 s, puis 1re mesure 2 s (vent) a 3 s (meteo) plus tard
 }
 
 QStringList Arduino::available_ports()

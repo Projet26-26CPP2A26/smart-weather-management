@@ -20,6 +20,7 @@ class ModuleAlertesWidget;
 class ModuleArduinoWidget;
 class EquipementWindow;
 class TerrainWidget;
+class VentPluieWidget;
 
 class smartweather : public QWidget
 {
@@ -109,6 +110,7 @@ private:
     ModuleArduinoWidget *m_moduleArduino = nullptr;
     EquipementWindow *m_equipements = nullptr;
     TerrainWidget *m_terrain = nullptr;
+    VentPluieWidget *m_ventPluie = nullptr;
 };
 
 #endif
