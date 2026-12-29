@@ -21,6 +21,9 @@ class ModuleArduinoWidget;
 class EquipementWindow;
 class TerrainWidget;
 class VentPluieWidget;
+class RelevesWidget;
+class StationsWidget;
+class MaintenanceWindow;
 
 class smartweather : public QWidget
 {
@@ -70,9 +73,6 @@ private:
     QWidget *buildHeader();
     QWidget *buildDashboardPage();
     QWidget *buildEmployesPage();
-    QWidget *buildPageTable(const QString &titre, QSqlQueryModel *modele, int colonneEtiree,
-                            const QList<int> &pastilles, const QSet<int> &cachees);
-    void chargerStations();
 
     bool formulaireValide();
     void erreur(const QString &msg);
@@ -104,13 +104,15 @@ private:
     QTableView *m_table;
     QSqlQueryModel *m_model;
     QString m_idCourant;
-    QSqlQueryModel *m_stations = nullptr, *m_releves = nullptr;
+    StationsWidget *m_stations = nullptr;
     QLabel *m_situation = nullptr;
     ModuleAlertesWidget *m_moduleAlertes = nullptr;
     ModuleArduinoWidget *m_moduleArduino = nullptr;
     EquipementWindow *m_equipements = nullptr;
     TerrainWidget *m_terrain = nullptr;
     VentPluieWidget *m_ventPluie = nullptr;
+    RelevesWidget *m_releves = nullptr;
+    MaintenanceWindow *m_maintenance = nullptr;
 };
 
 #endif

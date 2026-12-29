@@ -7,7 +7,7 @@
 const byte PIN_HALL  = 2;   // KY-003 (sortie active LOW quand l'aimant passe)
 const byte PIN_TRIG  = 9;   // HC-SR04 TRIG
 const byte PIN_ECHO  = 10;  // HC-SR04 ECHO
-const byte PIN_SERVO = 6;   // Servo SG90
+const byte PIN_SERVO = 12;  // Servo SG90
 
 const float FACTEUR_VENT = 2.4;      // km/h pour 1 impulsion/seconde (anémomètre)
 const float H_VIDE_CM    = 20.0;     // distance capteur -> fond du pluviomètre vide

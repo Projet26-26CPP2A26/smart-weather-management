@@ -19,7 +19,11 @@ SOURCES += \
     equipementwindow.cpp \
     terrain.cpp \
     terrainwidget.cpp \
-    ventpluiewidget.cpp
+    ventpluiewidget.cpp \
+    releveswidget.cpp \
+    attestationdialog.cpp \
+    maintenance_window.cpp \
+    stationswidget.cpp
 
 HEADERS += \
     employe.h \
@@ -39,12 +43,21 @@ HEADERS += \
     terrain.h \
     terrainwidget.h \
     ventpluiewidget.h \
+    releveswidget.h \
+    attestationdialog.h \
+    maintenance_window.h \
+    intervention_dialog.h \
+    predictive_dialog.h \
+    santestation.h \
+    stationswidget.h \
     uicommun.h
 
 FORMS += \
     smartweather.ui \
     logindialog.ui \
-    modulealerteswidget.ui
+    modulealerteswidget.ui \
+    maintenance_window.ui \
+    intervention_dialog.ui
 
 RESOURCES += \
     resources.qrc

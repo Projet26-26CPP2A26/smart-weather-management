@@ -31,7 +31,7 @@
     [ "btn1:2.l", "uno:GND.1", "black", [] ],
     [ "servo1:V+", "uno:5V", "red", [] ],
     [ "servo1:GND", "uno:GND.2", "black", [] ],
-    [ "servo1:PWM", "uno:6", "yellow", [] ]
+    [ "servo1:PWM", "uno:12", "yellow", [] ]
   ],
   "dependencies": {}
 }
