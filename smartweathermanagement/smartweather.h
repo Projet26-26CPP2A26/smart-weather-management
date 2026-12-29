@@ -2,6 +2,7 @@
 #define SMARTWEATHER_H
 
 #include <QList>
+#include <QSet>
 #include <QWidget>
 
 class QLineEdit;
@@ -17,6 +18,8 @@ class SwLineChart;
 class SwBarChart;
 class ModuleAlertesWidget;
 class ModuleArduinoWidget;
+class EquipementWindow;
+class TerrainWidget;
 
 class smartweather : public QWidget
 {
@@ -66,7 +69,9 @@ private:
     QWidget *buildHeader();
     QWidget *buildDashboardPage();
     QWidget *buildEmployesPage();
-    QWidget *buildPlaceholder(const QString &nom);
+    QWidget *buildPageTable(const QString &titre, QSqlQueryModel *modele, int colonneEtiree,
+                            const QList<int> &pastilles, const QSet<int> &cachees);
+    void chargerStations();
 
     bool formulaireValide();
     void erreur(const QString &msg);
@@ -93,14 +98,17 @@ private:
     QComboBox *m_critere, *m_tri;
     QPushButton *m_btnOrdreTri;
     QLineEdit *m_recherche;
-    QPushButton *m_btnClearRecherche;
     QLabel *m_lblNbResultats;
     QString m_ordreTri = "ASC";
     QTableView *m_table;
     QSqlQueryModel *m_model;
     QString m_idCourant;
+    QSqlQueryModel *m_stations = nullptr, *m_releves = nullptr;
+    QLabel *m_situation = nullptr;
     ModuleAlertesWidget *m_moduleAlertes = nullptr;
     ModuleArduinoWidget *m_moduleArduino = nullptr;
+    EquipementWindow *m_equipements = nullptr;
+    TerrainWidget *m_terrain = nullptr;
 };
 
 #endif

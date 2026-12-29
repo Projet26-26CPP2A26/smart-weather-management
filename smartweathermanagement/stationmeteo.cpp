@@ -5,6 +5,8 @@
 // ============================================================================
 
 #include "stationmeteo.h"
+#include "connection.h"
+#include "alerte.h"
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QSqlQueryModel>
@@ -17,7 +19,7 @@ StationMeteo::StationMeteo(const QString &stationId)
     : m_stationId(stationId)
 {}
 
-// ── Crée les tables RELEVE_METEO et ALERTE_METEO si absentes ─────────────────
+// ── Crée la table RELEVE_METEO si absente (les alertes vont dans ALERTES) ─────────────────
 bool StationMeteo::initialiserTables()
 {
     QSqlQuery q;
@@ -57,52 +59,10 @@ bool StationMeteo::initialiserTables()
             )";
         }
         if (!q.exec(sql)) {
-            qWarning() << "StationMeteo: création RELEVE_METEO échouée:" << q.lastError().text();
+            qWarning() << "StationMeteo: création RELEVE_METEO échouée:" << texteErreur(q.lastError());
             ok = false;
         } else {
             qDebug() << "StationMeteo: table RELEVE_METEO créée.";
-        }
-    }
-
-    // ── Table ALERTE_METEO ─────────────────────────────────────────────────
-    if (!tableExiste("ALERTE_METEO")) {
-        QString sql;
-        if (isOracle) {
-            sql = R"(
-                CREATE TABLE ALERTE_METEO (
-                    id_alerte    NUMBER PRIMARY KEY,
-                    date_alerte  VARCHAR2(30) NOT NULL,
-                    station_id   VARCHAR2(50) NOT NULL,
-                    type_alerte  VARCHAR2(100) NOT NULL,
-                    temperature  NUMBER(6,2),
-                    humidite     NUMBER(5,2),
-                    pluie_adc    NUMBER(5),
-                    gel_detecte  VARCHAR2(3)   DEFAULT 'Non',
-                    traitee      VARCHAR2(3)   DEFAULT 'Non',
-                    CONSTRAINT chk_alerte_gel    CHECK (gel_detecte IN ('Oui','Non')),
-                    CONSTRAINT chk_alerte_traitee CHECK (traitee    IN ('Oui','Non'))
-                )
-            )";
-        } else {
-            sql = R"(
-                CREATE TABLE IF NOT EXISTS ALERTE_METEO (
-                    id_alerte    INTEGER PRIMARY KEY AUTOINCREMENT,
-                    date_alerte  TEXT    NOT NULL,
-                    station_id   TEXT    NOT NULL,
-                    type_alerte  TEXT    NOT NULL,
-                    temperature  REAL,
-                    humidite     REAL,
-                    pluie_adc    INTEGER,
-                    gel_detecte  TEXT    DEFAULT 'Non',
-                    traitee      TEXT    DEFAULT 'Non'
-                )
-            )";
-        }
-        if (!q.exec(sql)) {
-            qWarning() << "StationMeteo: création ALERTE_METEO échouée:" << q.lastError().text();
-            ok = false;
-        } else {
-            qDebug() << "StationMeteo: table ALERTE_METEO créée.";
         }
     }
 
@@ -117,7 +77,7 @@ bool StationMeteo::tableExiste(const QString &nom)
 }
 
 // ── Enregistre un relevé dans RELEVE_METEO ────────────────────────────────────
-bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool gel)
+bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool gel, const QString &mode)
 {
     m_lastError.clear();
     const QString nowStr = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
@@ -141,17 +101,19 @@ bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool ge
 
         QSqlQuery qAlt;
         qAlt.prepare("INSERT INTO RELEVE_METEO "
-                     "(id_releve, id_station, horodatage, temperature, humidite, pression, vitesse_vent, precipitation, mode_collecte) "
-                     "VALUES (?, 1, ?, ?, ?, 1013, 0, ?, 'Automatique')");
+                     "(id_releve, id_station, horodatage, temperature, humidite, precipitation, mode_collecte) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)");   // pression et vent : non mesures par la carte -> NULL
         qAlt.addBindValue(nextId);
-        qAlt.addBindValue(nowStr);
+        qAlt.addBindValue(idStation);
+        qAlt.addBindValue(QDateTime::currentDateTime());   // HORODATAGE est un DATE : texte -> ORA-01861
         qAlt.addBindValue(temp);
         qAlt.addBindValue(hum);
         qAlt.addBindValue(pluie);
+        qAlt.addBindValue(mode);
         if (qAlt.exec()) {
             return true;
         }
-        m_lastError = qAlt.lastError().text();
+        m_lastError = texteErreur(qAlt.lastError());
         qWarning() << "StationMeteo::enregistrerReleve (Oracle partagé) échec:" << m_lastError;
         return false;
     }
@@ -171,49 +133,27 @@ bool StationMeteo::enregistrerReleve(double temp, double hum, int pluie, bool ge
         return true;
     }
 
-    m_lastError = q.lastError().text();
+    m_lastError = texteErreur(q.lastError());
     qWarning() << "StationMeteo::enregistrerReleve échec:" << m_lastError;
     return false;
 }
 
-// ── Retourne un modèle des derniers relevés (pour QTableView) ─────────────────
-QSqlQueryModel *StationMeteo::afficherReleves(int limite) const
+// ── Derniers relevés (pour QTableView), toutes stations ou une seule ─────────
+void StationMeteo::afficherReleves(QSqlQueryModel *model, int limite, int station)
 {
-    auto *model = new QSqlQueryModel();
     model->setQuery(QString(
-        "SELECT * FROM ("
-        "  SELECT id_releve AS \"ID\", date_releve AS \"Date / Heure\","
-        "         temperature AS \"Temp (°C)\", humidite AS \"Hum (%)\","
-        "         pluie_adc AS \"Pluie (ADC)\", gel_detecte AS \"Gel\", station_id AS \"Station\""
-        "  FROM RELEVE_METEO ORDER BY id_releve DESC"
-        ") WHERE ROWNUM <= %1").arg(limite));
-
-    if (model->lastError().isValid()) {
-        // Fallback schéma partagé Oracle (HORODATAGE / MODE_COLLECTE)
-        model->setQuery(QString(
-            "SELECT * FROM ("
-            "  SELECT id_releve AS \"ID\", horodatage AS \"Date / Heure\","
-            "         temperature AS \"Temp (°C)\", humidite AS \"Hum (%)\","
-            "         precipitation AS \"Pluie (ADC)\", mode_collecte AS \"Mode\""
-            "  FROM RELEVE_METEO ORDER BY id_releve DESC"
-            ") WHERE ROWNUM <= %1").arg(limite));
-    }
-
-    if (model->lastError().isValid()) {
-        // Fallback SQLite (LIMIT au lieu de ROWNUM)
-        model->setQuery(QString(
-            "SELECT id_releve   AS 'ID',"
-            "       date_releve AS 'Date / Heure',"
-            "       temperature AS 'Temp (°C)',"
-            "       humidite    AS 'Hum (%)',"
-            "       pluie_adc   AS 'Pluie (ADC)',"
-            "       gel_detecte AS 'Gel',"
-            "       station_id  AS 'Station'"
-            " FROM  RELEVE_METEO"
-            " ORDER BY id_releve DESC"
-            " LIMIT %1").arg(limite));
-    }
-    return model;
+        "SELECT * FROM (SELECT r.ID_RELEVE, TO_CHAR(r.HORODATAGE, 'DD/MM/YYYY HH24:MI:SS'), s.NOM_STATION, "
+        "r.TEMPERATURE, r.HUMIDITE, r.PRECIPITATION, r.PRESSION, r.VITESSE_VENT, r.MODE_COLLECTE "
+        "FROM RELEVE_METEO r JOIN STATION s ON s.ID_STATION = r.ID_STATION %1 "
+        "ORDER BY r.HORODATAGE DESC, r.ID_RELEVE DESC) WHERE ROWNUM <= %2")
+        .arg(station ? QString("WHERE r.ID_STATION = %1").arg(station) : QString()).arg(limite));
+    if (model->lastError().isValid())           // base locale SQLite (Oracle absent)
+        model->setQuery(QString("SELECT id_releve, date_releve, station_id, temperature, humidite, pluie_adc, NULL, NULL, "
+                                "'Automatique' FROM RELEVE_METEO ORDER BY id_releve DESC LIMIT %1").arg(limite));
+    while (model->canFetchMore()) model->fetchMore();
+    const QStringList titres = {"N°", "Date et heure", "Station", "Temp. (°C)", "Humidité (%)", "Pluie", "Pression (hPa)",
+                                "Vent (km/h)", "Collecte"};
+    for (int c = 0; c < titres.size(); ++c) model->setHeaderData(c, Qt::Horizontal, titres[c]);
 }
 
 // ── Évalue si un relevé dépasse les seuils d'alerte ──────────────────────────
@@ -226,42 +166,53 @@ bool StationMeteo::detecterAlerte(const ReleverMeteo &r) const
     return false;
 }
 
-// ── Insère une alerte dans ALERTE_METEO ──────────────────────────────────────
-void StationMeteo::creerAlerteBD(const ReleverMeteo &r, const QString &message)
+// ── Tient la table ALERTES a jour d'apres le relevé ──────────────────────────
+// Un releve arrive toutes les 3 s : une seule alerte ouverte par type et par station,
+// cloturee (« Expirée ») quand la mesure est revenue nettement sous le seuil.
+bool StationMeteo::synchroniserAlertes(const ReleverMeteo &r, bool simulation)
 {
-    const QString nowStr = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
-    const bool isOracle = QSqlDatabase::database().driverName().contains("ODBC", Qt::CaseInsensitive)
-                       || QSqlDatabase::database().driverName().contains("OCI",  Qt::CaseInsensitive);
+    const QString source = simulation ? "Station Arduino (simulation)" : "Station Arduino";
+    const struct { const char *type; bool depasse, normal; const char *severite; QString detail; } risques[] = {
+        {"Sirocco/Canicule", r.temperature > seuilTempMax, r.temperature < seuilTempMax - 1,
+         r.temperature > seuilTempMax + 5 ? "Rouge" : "Orange",
+         QString("température %1 °C (seuil %2 °C)").arg(r.temperature, 0, 'f', 1).arg(seuilTempMax, 0, 'f', 1)},
+        {"Sécheresse", r.humidite < seuilHumMin, r.humidite > seuilHumMin + 2, "Orange",
+         QString("humidité %1 % (seuil %2 %)").arg(r.humidite, 0, 'f', 1).arg(seuilHumMin, 0, 'f', 1)},
+        {"Fortes pluies", r.pluie > seuilPluieMax, r.pluie < seuilPluieMax - 50, "Orange",
+         QString("capteur de pluie %1 / 1023 (seuil %2)").arg(r.pluie).arg(seuilPluieMax)},
+        {"Gel", r.gelDetecte, !r.gelDetecte, "Orange", QString("gel détecté, température %1 °C").arg(r.temperature, 0, 'f', 1)}};
 
-    QSqlQuery q;
-    if (isOracle) {
-        int nextAlertId = 1;
-        {
-            QSqlQuery qMax("SELECT NVL(MAX(id_alerte), 0) + 1 FROM ALERTE_METEO");
-            if (qMax.next()) nextAlertId = qMax.value(0).toInt();
-            qMax.finish();
+    bool ok = true;
+    for (const auto &x : risques) {
+        if (x.depasse) {
+            QSqlQuery q;
+            q.prepare("SELECT COUNT(*) FROM ALERTES WHERE ID_STATION = ? AND TYPE_ALERTE = ? AND STATUT = 'En cours' "
+                      "AND DATE_FIN >= SYSDATE AND (DESCRIPTION IS NULL OR DESCRIPTION NOT LIKE ?)");
+            q.addBindValue(idStation);
+            q.addBindValue(QString(x.type));
+            q.addBindValue(simulation ? QString("-") : QString("Station Arduino (simulation)%"));   // une simulation ne masque pas un vrai danger
+            if (!q.exec() || !q.next()) { m_lastError = texteErreur(q.lastError()); ok = false; continue; }
+            if (q.value(0).toInt() > 0) continue;
+            q.finish();
+            QSqlQuery g;
+            g.prepare("SELECT GOUVERNORAT FROM STATION WHERE ID_STATION = ?");
+            g.addBindValue(idStation);
+            const QString gouvernorat = g.exec() && g.next() ? g.value(0).toString() : QString();
+            const QDateTime maintenant = QDateTime::currentDateTime();
+            Alerte a(Alerte::prochainId(), x.type, x.severite, maintenant, maintenant.addDays(1),
+                     QString::number(idStation), gouvernorat, "En cours", source + " : " + x.detail);
+            if (!a.ajouter()) { m_lastError = Alerte::derniereErreur(); ok = false; }
+        } else if (x.normal) {                  // ne ferme que ses propres alertes, jamais celles saisies a la main
+            QSqlQuery q;
+            q.prepare("UPDATE ALERTES SET STATUT = 'Expirée', DATE_FIN = SYSDATE WHERE ID_STATION = ? AND TYPE_ALERTE = ? "
+                      "AND STATUT = 'En cours' AND DESCRIPTION LIKE ?");
+            q.addBindValue(idStation);
+            q.addBindValue(QString(x.type));
+            q.addBindValue(simulation ? source + "%" : QString("Station Arduino%"));   // une vraie mesure normale ferme aussi les simulations
+            if (!q.exec()) { m_lastError = texteErreur(q.lastError()); ok = false; }
         }
-        q.prepare("INSERT INTO ALERTE_METEO "
-                  "(id_alerte, date_alerte, station_id, type_alerte, temperature, humidite, pluie_adc, gel_detecte, traitee) "
-                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Non')");
-        q.addBindValue(nextAlertId);
-    } else {
-        q.prepare("INSERT INTO ALERTE_METEO "
-                  "(date_alerte, station_id, type_alerte, temperature, humidite, pluie_adc, gel_detecte, traitee) "
-                  "VALUES (?, ?, ?, ?, ?, ?, ?, 'Non')");
     }
-    q.addBindValue(nowStr);
-    q.addBindValue(m_stationId);
-    q.addBindValue(message);
-    q.addBindValue(r.temperature);
-    q.addBindValue(r.humidite);
-    q.addBindValue(r.pluie);
-    q.addBindValue(r.gelDetecte ? "Oui" : "Non");
-
-    if (!q.exec())
-        qWarning() << "StationMeteo::creerAlerteBD échec:" << q.lastError().text();
-    else
-        qDebug() << "StationMeteo: alerte enregistrée:" << message;
+    return ok;
 }
 
 // ── Parsing d'une ligne série ─────────────────────────────────────────────────

@@ -7,6 +7,9 @@
 // ============================================================================
 
 #include "modulearduinowidget.h"
+#include "uicommun.h"
+#include <QSqlQuery>
+#include <QSqlQueryModel>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
@@ -31,7 +34,6 @@ ModuleArduinoWidget::ModuleArduinoWidget(QWidget *parent)
 {
     m_arduino = new Arduino(this);
     m_station = new StationMeteo("Arduino-UNO-INM-01");
-    StationMeteo::initialiserTables();
 
     construireUI();
 
@@ -39,9 +41,11 @@ ModuleArduinoWidget::ModuleArduinoWidget(QWidget *parent)
             this, &ModuleArduinoWidget::onLigneRecue);
     connect(m_arduino, &Arduino::connectionStatusChanged,
             this, &ModuleArduinoWidget::onConnexionChanged);
+    // La carte station meteo se reconnait a ses messages, quel que soit son port COM (cohabite avec la carte Terrain RFID)
+    m_arduino->connecter_auto({"READY:StationMeteo", "T:", "ACK:", "STATUS:", "ERR:DHT"});
 
     m_timerRefresh = new QTimer(this);
-    connect(m_timerRefresh, &QTimer::timeout, this, &ModuleArduinoWidget::rafraichirTableau);
+    connect(m_timerRefresh, &QTimer::timeout, this, [this] { if (isVisible()) rafraichirTableau(); });
     m_timerRefresh->start(3000); // Rafraîchit l'historique BD toutes les 3s
 
     rafraichirTableau();
@@ -68,7 +72,7 @@ void ModuleArduinoWidget::construireUI()
     headerBox->addWidget(titre);
     headerBox->addStretch();
 
-    m_btnInfoODD = new QPushButton("🌿 Conformité ODDs & Matériel Requis", this);
+    m_btnInfoODD = new QPushButton("🌿 ODD && matériel", this);
     m_btnInfoODD->setStyleSheet("background-color: #10B981; color: white; font-weight: bold; font-size: 9.5pt; padding: 7px 14px; border-radius: 8px;");
     m_btnInfoODD->setCursor(Qt::PointingHandCursor);
     connect(m_btnInfoODD, &QPushButton::clicked, this, &ModuleArduinoWidget::afficherInfosODD);
@@ -84,7 +88,7 @@ void ModuleArduinoWidget::construireUI()
     auto *lblPort = new QLabel("Port Série :", grpConnexion);
     lblPort->setStyleSheet("font-weight: bold; color: #334155;");
     m_cmbPort = new QComboBox(grpConnexion);
-    m_cmbPort->setMinimumWidth(160);
+    m_cmbPort->setMinimumWidth(90);
     QStringList ports = Arduino::available_ports();
     if (ports.isEmpty()) {
         m_cmbPort->addItem("COM1 (Simulateur / Démo)");
@@ -95,7 +99,7 @@ void ModuleArduinoWidget::construireUI()
     }
 
     auto *btnActualiserPorts = new QPushButton("🔄 Actualiser", grpConnexion);
-    btnActualiserPorts->setStyleSheet("padding: 5px 10px; font-size: 9pt; border-radius: 6px; background-color: #F1F5F9; border: 1px solid #CBD5E1;");
+    btnActualiserPorts->setStyleSheet("padding: 5px 10px; font-size: 9pt; border-radius: 6px; background-color: #F1F5F9; color: #334155; border: 1px solid #CBD5E1;");
     connect(btnActualiserPorts, &QPushButton::clicked, this, [this]() {
         m_cmbPort->clear();
         QStringList p = Arduino::available_ports();
@@ -108,19 +112,35 @@ void ModuleArduinoWidget::construireUI()
         }
     });
 
+    // Station (table STATION) où la carte est installée : relevés et alertes y sont rattachés
+    m_cmbStation = new QComboBox(grpConnexion);
+    {
+        QSqlQuery q("SELECT ID_STATION, NOM_STATION FROM STATION ORDER BY ID_STATION");
+        while (q.next()) m_cmbStation->addItem(q.value(1).toString(), q.value(0).toInt());
+    }
+    connect(m_cmbStation, &QComboBox::currentIndexChanged, this, [this] {
+        m_station->idStation = m_cmbStation->currentData().toInt();
+        rafraichirTableau();
+    });
+    if (m_cmbStation->count()) m_station->idStation = m_cmbStation->currentData().toInt();
+
     m_btnConnecter = new QPushButton("🔌 Connecter Port", grpConnexion);
     m_btnConnecter->setStyleSheet("background-color: #0284C7; color: white; font-weight: bold; padding: 6px 14px; border-radius: 6px;");
     m_btnConnecter->setCursor(Qt::PointingHandCursor);
     connect(m_btnConnecter, &QPushButton::clicked, this, &ModuleArduinoWidget::onConnecterClicked);
 
-    m_lblStatut = new QLabel("⚫ Déconnecté (Mode autonome)", grpConnexion);
+    m_lblStatut = new QLabel("⚫ Déconnecté", grpConnexion);
     m_lblStatut->setStyleSheet("color: #64748B; font-weight: bold; font-size: 9.5pt;");
 
-    m_btnSimulerInput = new QPushButton("🧪 Simuler Réception Données (Input)", grpConnexion);
+    m_btnSimulerInput = new QPushButton("🧪 Simuler un relevé", grpConnexion);
     m_btnSimulerInput->setStyleSheet("background-color: #6366F1; color: white; font-weight: bold; padding: 6px 12px; border-radius: 6px;");
     m_btnSimulerInput->setCursor(Qt::PointingHandCursor);
     connect(m_btnSimulerInput, &QPushButton::clicked, this, &ModuleArduinoWidget::onSimulerInputClicked);
 
+    auto *lblStation = new QLabel("Station :", grpConnexion);
+    lblStation->setStyleSheet("font-weight: bold; color: #334155;");
+    connLayout->addWidget(lblStation);
+    connLayout->addWidget(m_cmbStation);
     connLayout->addWidget(lblPort);
     connLayout->addWidget(m_cmbPort);
     connLayout->addWidget(btnActualiserPorts);
@@ -131,7 +151,7 @@ void ModuleArduinoWidget::construireUI()
     mainLayout->addWidget(grpConnexion);
 
     // ── BLOC 1 : SENS INPUT (Arduino ➡️ QT & Base de données) ────────────────
-    auto *grpInput = new QGroupBox("📥 SENS INPUT : Télémétrie Capteurs (Arduino ➡️ QT & Base de Données)", this);
+    auto *grpInput = new QGroupBox("📥 SENS INPUT : Télémétrie Capteurs (Arduino ➡️ QT && Base de Données)", this);
     grpInput->setStyleSheet("QGroupBox { font-weight: bold; border: 1.5px solid #0D9488; border-radius: 8px; margin-top: 6px; padding-top: 14px; background-color: #F0FDFA; }"
                             "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 6px; color: #0F766E; font-size: 10.5pt; }");
     auto *inputLayout = new QVBoxLayout(grpInput);
@@ -148,7 +168,7 @@ void ModuleArduinoWidget::construireUI()
     m_lblTemp->setAlignment(Qt::AlignCenter);
     m_barTemp = new QProgressBar(cardTemp);
     m_barTemp->setRange(-10, 50);
-    m_barTemp->setValue(25);
+    m_barTemp->setValue(-10);
     m_barTemp->setTextVisible(false);
     m_barTemp->setStyleSheet("QProgressBar::chunk { background-color: #F97316; border-radius: 3px; }");
     layTemp->addWidget(m_lblTemp);
@@ -164,7 +184,7 @@ void ModuleArduinoWidget::construireUI()
     m_lblHum->setAlignment(Qt::AlignCenter);
     m_barHum = new QProgressBar(cardHum);
     m_barHum->setRange(0, 100);
-    m_barHum->setValue(55);
+    m_barHum->setValue(0);
     m_barHum->setTextVisible(false);
     m_barHum->setStyleSheet("QProgressBar::chunk { background-color: #0284C7; border-radius: 3px; }");
     layHum->addWidget(m_lblHum);
@@ -180,7 +200,7 @@ void ModuleArduinoWidget::construireUI()
     m_lblPluie->setAlignment(Qt::AlignCenter);
     m_barPluie = new QProgressBar(cardPluie);
     m_barPluie->setRange(0, 1023);
-    m_barPluie->setValue(150);
+    m_barPluie->setValue(0);
     m_barPluie->setTextVisible(false);
     m_barPluie->setStyleSheet("QProgressBar::chunk { background-color: #64748B; border-radius: 3px; }");
     layPluie->addWidget(m_lblPluie);
@@ -188,13 +208,13 @@ void ModuleArduinoWidget::construireUI()
     telemetryGrid->addWidget(cardPluie, 0, 2);
 
     // Carte Risque de Gel & Diagnostic
-    auto *cardGel = new QGroupBox("❄️ Risque de Gel & Statut", grpInput);
+    auto *cardGel = new QGroupBox("❄️ Risque de gel", grpInput);
     cardGel->setStyleSheet("QGroupBox { font-weight: bold; border: 1px solid #CBD5E1; border-radius: 6px; background-color: white; padding-top: 12px; }");
     auto *layGel = new QVBoxLayout(cardGel);
-    m_lblGel = new QLabel("NORMAL", cardGel);
+    m_lblGel = new QLabel("NOMINAL", cardGel);
     m_lblGel->setStyleSheet("font-size: 16px; font-weight: bold; color: #16A34A;");
     m_lblGel->setAlignment(Qt::AlignCenter);
-    m_lblAlerte = new QLabel("État : Conditions météo nominales", cardGel);
+    m_lblAlerte = new QLabel("Conditions nominales", cardGel);
     m_lblAlerte->setStyleSheet("font-size: 9pt; color: #64748B;");
     m_lblAlerte->setAlignment(Qt::AlignCenter);
     layGel->addWidget(m_lblGel);
@@ -205,7 +225,7 @@ void ModuleArduinoWidget::construireUI()
 
     // Sous-barre : Statut de la Base de Données
     auto *dbStatusLayout = new QHBoxLayout();
-    m_lblDbStatus = new QLabel("💾 <b>Passage par la Base de Données (Note A) :</b> Enregistrement actif dans table <code>RELEVE_METEO</code> & surveillance des seuils dans <code>ALERTE_METEO</code>.", grpInput);
+    m_lblDbStatus = new QLabel("💾 <b>Passage par la Base de Données (Note A) :</b> Enregistrement actif dans table RELEVE_METEO, seuils dépassés dans ALERTES (page Alertes &amp; Prédictions).", grpInput);
     m_lblDbStatus->setStyleSheet("color: #065F46; font-size: 9.5pt;");
     dbStatusLayout->addWidget(m_lblDbStatus);
     dbStatusLayout->addStretch();
@@ -214,7 +234,7 @@ void ModuleArduinoWidget::construireUI()
     mainLayout->addWidget(grpInput);
 
     // ── BLOC 2 : SENS OUTPUT (QT & Base de données ➡️ Arduino) ───────────────
-    auto *grpOutput = new QGroupBox("📤 SENS OUTPUT : Télécommande des Actionneurs (QT & Base de Données ➡️ Arduino)", this);
+    auto *grpOutput = new QGroupBox("📤 SENS OUTPUT : Télécommande des Actionneurs (QT && Base de Données ➡️ Arduino)", this);
     grpOutput->setStyleSheet("QGroupBox { font-weight: bold; border: 1.5px solid #2563EB; border-radius: 8px; margin-top: 6px; padding-top: 14px; background-color: #EFF6FF; }"
                              "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 6px; color: #1D4ED8; font-size: 10.5pt; }");
     auto *outputLayout = new QVBoxLayout(grpOutput);
@@ -275,11 +295,10 @@ void ModuleArduinoWidget::construireUI()
                             "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; color: #334155; }");
     auto *layTable = new QVBoxLayout(grpTable);
 
-    m_tableReleves = new QTableView(grpTable);
-    m_tableReleves->setAlternatingRowColors(true);
-    m_tableReleves->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_tableReleves->horizontalHeader()->setStretchLastSection(true);
-    m_tableReleves->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_modelReleves = new QSqlQueryModel(this);
+    m_tableReleves = nouvelleTable(m_modelReleves, 1, {}, {0, 2, 6, 7});
+    m_tableReleves->verticalHeader()->setDefaultSectionSize(30);
+    m_tableReleves->setMinimumHeight(170);
     layTable->addWidget(m_tableReleves);
     bottomLayout->addWidget(grpTable, 3);
 
@@ -309,7 +328,8 @@ void ModuleArduinoWidget::construireUI()
     auto *layLog = new QVBoxLayout(grpLog);
     m_logSerial = new QTextEdit(grpLog);
     m_logSerial->setReadOnly(true);
-    m_logSerial->setStyleSheet("background-color: #0F172A; color: #38BDF8; font-family: Consolas, monospace; font-size: 9pt;");
+    m_logSerial->document()->setMaximumBlockCount(500);   // une ligne toutes les 3 s : borner la memoire
+    m_logSerial->setStyleSheet("background-color: #0F172A; color: #38BDF8; font-family: Consolas; font-size: 9pt;");
     layLog->addWidget(m_logSerial);
     sideLayout->addWidget(grpLog, 1);
 
@@ -340,18 +360,22 @@ void ModuleArduinoWidget::onConnecterClicked()
             m_lblStatut->setStyleSheet("color: #DC2626; font-weight: bold;");
             m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] ⚠️ Impossible d'ouvrir " + port + " : port occupé par un autre programme (ex: Moniteur Série Arduino IDE).");
         } else {
-            m_lblStatut->setText("🟡 Mode Démo / Autonome");
+            m_lblStatut->setText("🟡 Aucune carte sur ce port");
             m_lblStatut->setStyleSheet("color: #D97706; font-weight: bold;");
-            m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] Port COM physique non détecté. Mode Démo / Wokwi actif.");
-            // Générer un relevé exemple
-            onSimulerInputClicked();
+            m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] Aucune carte détectée. « Simuler un relevé » permet une démonstration sans carte.");
         }
     }
 }
 
 void ModuleArduinoWidget::onConnexionChanged(bool connecte, const QString &info)
 {
+    m_btnConnecter->setText(connecte ? "❌ Déconnecter" : "🔌 Connecter Port");
+    m_btnConnecter->setStyleSheet(QString("background-color: %1; color: white; font-weight: bold; padding: 6px 14px; border-radius: 6px;")
+                                      .arg(connecte ? "#EF4444" : "#0284C7"));
     if (connecte) {
+        m_cmbPort->clear();
+        m_cmbPort->addItems(Arduino::available_ports());
+        m_cmbPort->setCurrentText(m_arduino->getarduino_port_name());
         m_lblStatut->setText("🟢 " + info);
         m_lblStatut->setStyleSheet("color: #16A34A; font-weight: bold;");
     } else {
@@ -374,12 +398,12 @@ void ModuleArduinoWidget::onLigneRecue(const QString &ligne)
         mettreAJourJauges(temp, hum, pluie, gel);
 
         // 2. Persistance en Base de Données (Condition essentielle Note A)
-        if (m_station->enregistrerReleve(temp, hum, pluie, gel)) {
+        if (m_station->enregistrerReleve(temp, hum, pluie, gel, m_simulation ? "Simulation" : "Automatique")) {
             m_lblDbStatus->setText(QString("💾 <b>Dernier relevé enregistré en BD :</b> %1°C, %2% hum à %3")
                                        .arg(temp, 0, 'f', 1).arg(hum, 0, 'f', 1)
                                        .arg(QDateTime::currentDateTime().toString("HH:mm:ss")));
             m_lblDbStatus->setStyleSheet("color: #065F46; font-size: 9.5pt;");
-            rafraichirTableau();
+            if (isVisible()) rafraichirTableau();
         } else {
             m_lblDbStatus->setText("⚠️ <b>Erreur BD :</b> " + m_station->lastError());
             m_lblDbStatus->setStyleSheet("color: #DC2626; font-size: 9pt;");
@@ -401,7 +425,9 @@ void ModuleArduinoWidget::onSimulerInputClicked()
 
     QString trame = QString("T:%1,H:%2,R:%3,GEL:%4")
                         .arg(t, 0, 'f', 2).arg(h, 0, 'f', 2).arg(p).arg(g ? 1 : 0);
+    m_simulation = true;                        // marque en base : ne pas confondre avec une vraie mesure
     onLigneRecue(trame);
+    m_simulation = false;
 }
 
 void ModuleArduinoWidget::mettreAJourJauges(double temp, double hum, int pluie, bool gel)
@@ -436,33 +462,36 @@ void ModuleArduinoWidget::evaluerEtAlerte(double temp, double hum, int pluie, bo
     r.pluie       = pluie;
     r.gelDetecte  = gel;
 
+    // Table ALERTES : ouvre l'alerte au depassement, la cloture au retour a la normale
+    if (!m_station->synchroniserAlertes(r, m_simulation))
+        m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] ⚠️ Alerte non enregistrée : " + m_station->lastError());
+
     if (m_station->detecterAlerte(r)) {
         QString msg = typeAlerteMessage(temp, hum, pluie, gel);
         m_lblAlerte->setText("🚨 " + msg);
         m_lblAlerte->setStyleSheet("font-size: 9.5pt; font-weight: bold; color: #DC2626;");
 
-        // 1. Enregistrement de l'incident en BD
-        m_station->creerAlerteBD(r, msg);
-
-        // 2. SENS OUTPUT AUTOMATIQUE : Commande vers l'actionneur Arduino
-        if (!m_alerteActive) {
+        // SENS OUTPUT AUTOMATIQUE : Commande vers l'actionneur Arduino
+        if (!m_alerteActive && !m_alarmeCoupee) {
             m_arduino->write_to_arduino("ALERT_ON\n");
             m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] 📤 TX (Output Auto Déclenché par BD) : ALERT_ON");
             m_alerteActive = true;
         }
 
         // Si canicule, activer automatiquement la ventilation (relais/servo)
-        if (temp > m_spSeuilTemp->value() && !m_ventilActive) {
+        if (temp > m_spSeuilTemp->value() && !m_ventilActive && !m_ventilCoupee) {
             m_arduino->write_to_arduino("VENTIL_ON\n");
             m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] 📤 TX (Output Auto) : VENTIL_ON (Refroidissement activé)");
-            m_ventilActive = true;
+            m_ventilActive = m_ventilAuto = true;
             m_btnVentil->setText("🛑 Arrêter Ventilation (VENTIL_OFF)");
             m_btnVentil->setStyleSheet("background-color: #EA580C; color: white; font-weight: bold; padding: 7px 12px; border-radius: 6px; font-size: 9.5pt;");
         }
     } else {
-        m_lblAlerte->setText("État : Conditions météo nominales");
+        m_lblAlerte->setText("Conditions nominales");
         m_lblAlerte->setStyleSheet("font-size: 9pt; color: #64748B;");
 
+        if (m_ventilAuto && m_ventilActive) onVentilToggleClicked();   // démarrée automatiquement -> arrêtée automatiquement
+        m_ventilAuto = m_alarmeCoupee = m_ventilCoupee = false;        // incident terminé : l'automatisme reprend la main
         if (m_alerteActive) {
             m_arduino->write_to_arduino("ALERT_OFF\n");
             m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] 📤 TX (Output Auto) : ALERT_OFF (Retour à la normale)");
@@ -491,6 +520,7 @@ void ModuleArduinoWidget::onAlertOnClicked()
 
 void ModuleArduinoWidget::onAlertOffClicked()
 {
+    m_alarmeCoupee = true;                      // sinon le relevé suivant (3 s) rallumait l'alarme
     m_alerteActive = false;
     m_arduino->write_to_arduino("ALERT_OFF\n");
     m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] 📤 TX (Output Manuel) : ALERT_OFF (État Nominal Vert)");
@@ -498,6 +528,7 @@ void ModuleArduinoWidget::onAlertOffClicked()
 
 void ModuleArduinoWidget::onVentilToggleClicked()
 {
+    m_ventilCoupee = m_ventilActive;
     if (m_ventilActive) {
         m_arduino->write_to_arduino("VENTIL_OFF\n");
         m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] 📤 TX (Output) : VENTIL_OFF");
@@ -531,11 +562,7 @@ void ModuleArduinoWidget::onStatusClicked()
 
 void ModuleArduinoWidget::rafraichirTableau()
 {
-    if (m_modelReleves) {
-        delete m_modelReleves;
-    }
-    m_modelReleves = m_station->afficherReleves(30);
-    m_tableReleves->setModel(m_modelReleves);
+    StationMeteo::afficherReleves(m_modelReleves, 30, m_station->idStation);
 }
 
 // ── Dialogue ODDs & Matériel Requis (Justification pour la note A) ────────────

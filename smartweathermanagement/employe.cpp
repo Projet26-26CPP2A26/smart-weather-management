@@ -1,4 +1,5 @@
 #include "employe.h"
+#include "connection.h"
 #include "qrcodegen.hpp"
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -97,8 +98,8 @@ bool Employe::ajouter(QString *msgErreur) {
         return true;
     }
 
-    QString err = query.lastError().text();
-    if (err.trimmed().isEmpty()) err = qFallback.lastError().text();
+    QString err = texteErreur(query.lastError());
+    if (err.trimmed().isEmpty()) err = texteErreur(qFallback.lastError());
     qWarning() << "Erreur d'ajout Employe :" << err;
     if (msgErreur) *msgErreur = err;
     return false;
@@ -130,7 +131,7 @@ bool Employe::supprimer(QString id) {
     if(query.exec()) {
         return true;
     } else {
-        qDebug() << "Erreur de suppression Employe :" << query.lastError().text();
+        qDebug() << "Erreur de suppression Employe :" << texteErreur(query.lastError());
         return false;
     }
 }
@@ -185,8 +186,8 @@ bool Employe::modifier(QString *msgErreur) {
         return true;
     }
 
-    QString err = query.lastError().text();
-    if (err.trimmed().isEmpty()) err = qFallback.lastError().text();
+    QString err = texteErreur(query.lastError());
+    if (err.trimmed().isEmpty()) err = texteErreur(qFallback.lastError());
     qWarning() << "Erreur de modification Employe :" << err;
     if (msgErreur) *msgErreur = err;
     return false;
@@ -199,7 +200,7 @@ bool Employe::archiver(QString id) {
     if(query.exec()) {
         return true;
     } else {
-        qDebug() << "Erreur d'archivage Employe :" << query.lastError().text();
+        qDebug() << "Erreur d'archivage Employe :" << texteErreur(query.lastError());
         return false;
     }
 }
@@ -274,7 +275,7 @@ bool Employe::exporterListePDF(const QString &cheminFichier, const QString &edit
         QString horaire = q.value(9).toString();
         QString horaireHtml = (horaire == "Garde 24h")
             ? "<span class='badge-garde'>Garde 24h</span>"
-            : "<span>Jour</span>";
+            : horaire.toHtmlEscaped();
 
         html += "<tr>";
         html += QString("<td><b>#%1</b></td>").arg(q.value(0).toString());
@@ -746,7 +747,7 @@ QImage Employe::genererBadgeImage(const QString &id) {
     p.setFont(fInfo);
     p.setPen(QColor("#475569"));
     int yInfo = 372;
-    p.drawText(QRectF(40, yInfo, W - 80, 18), Qt::AlignCenter, QString("Structure : <b>%1</b>  •  Gouvernorat : <b>%2</b>").arg(structure, gouv));
+    p.drawText(QRectF(40, yInfo, W - 80, 18), Qt::AlignCenter, QString("Structure : %1  •  Gouvernorat : %2").arg(structure, gouv));
     yInfo += 20;
     p.drawText(QRectF(40, yInfo, W - 80, 18), Qt::AlignCenter, QString("Régime : %1  •  Statut : %2").arg(horaire, statut));
 
@@ -805,33 +806,15 @@ bool Employe::exporterBadgePDF(const QString &id, const QString &cheminFichier) 
 }
 
 bool Employe::logAction(const QString &action, const QString &details, const QString &utilisateur) {
-    // S'assurer de la présence de la table historique_rh
-    QSqlQuery check("SELECT 1 FROM historique_rh WHERE 1 = 0");
-    if (!check.isActive()) {
-        QSqlQuery create("CREATE TABLE historique_rh ("
-                         "id_log NUMBER GENERATED ALWAYS AS IDENTITY, "
-                         "date_action VARCHAR2(30), "
-                         "utilisateur VARCHAR2(50), "
-                         "action VARCHAR2(100), "
-                         "details VARCHAR2(255))");
-        if (!create.isActive()) {
-            QSqlQuery createSqlite("CREATE TABLE IF NOT EXISTS historique_rh ("
-                                   "id_log INTEGER PRIMARY KEY AUTOINCREMENT, "
-                                   "date_action TEXT, "
-                                   "utilisateur TEXT, "
-                                   "action TEXT, "
-                                   "details TEXT)");
-            createSqlite.exec();
-        }
-    }
-
     QSqlQuery q;
     q.prepare("INSERT INTO historique_rh (date_action, utilisateur, action, details) VALUES (?, ?, ?, ?)");
     q.addBindValue(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"));
     q.addBindValue(utilisateur.isEmpty() ? "admin" : utilisateur);
     q.addBindValue(action);
-    q.addBindValue(details);
-    return q.exec();
+    q.addBindValue(details.left(400));
+    if (q.exec()) return true;
+    qWarning() << "Journal RH :" << texteErreur(q.lastError());
+    return false;
 }
 
 QSqlQueryModel* Employe::afficherLogs() {
@@ -842,6 +825,14 @@ QSqlQueryModel* Employe::afficherLogs() {
     model->setHeaderData(2, Qt::Horizontal, QObject::tr("Action Métier"));
     model->setHeaderData(3, Qt::Horizontal, QObject::tr("Détails de l'Opération"));
     return model;
+}
+
+int Employe::nombreInterventions(const QString &id, bool ouvertes) {
+    QSqlQuery q;
+    q.prepare(QString("SELECT COUNT(*) FROM INTERVENTION WHERE ID_EMPLOYE = ?")
+              + (ouvertes ? " AND ARCHIVE = 0 AND STATUT IN ('Planifiée', 'En cours')" : ""));
+    q.addBindValue(id);
+    return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 
 bool Employe::existe(const QString &id) {

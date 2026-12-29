@@ -31,18 +31,20 @@ public:
     static bool initialiserTables();
 
     // ── CRUD ───────────────────────────────────────────────────────────────
-    bool enregistrerReleve(double temp, double hum, int pluie, bool gel);
-    QSqlQueryModel *afficherReleves(int limite = 50) const;
+    bool enregistrerReleve(double temp, double hum, int pluie, bool gel, const QString &mode = "Automatique");
+    static void afficherReleves(QSqlQueryModel *model, int limite = 50, int station = 0);   // 0 = toutes
 
     // ── Logique métier ─────────────────────────────────────────────────────
     bool detecterAlerte(const ReleverMeteo &r) const;
-    void creerAlerteBD(const ReleverMeteo &r, const QString &message);
+    bool synchroniserAlertes(const ReleverMeteo &r, bool simulation = false);   // ouvre / clôture dans ALERTES
 
     // ── Parsing ligne série ────────────────────────────────────────────────
     // "T:28.50,H:65.30,R:120,GEL:0" → true + valeurs remplies
     static bool parseLigneSerie(const QString &ligne,
                                 double &temp, double &hum,
                                 int    &pluie, bool &gel);
+
+    int idStation = 1;             // STATION.ID_STATION où la carte est installée
 
     // ── Seuils configurables ───────────────────────────────────────────────
     double seuilTempMax  = 35.0;   // °C  → alerte chaleur

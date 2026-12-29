@@ -1,4 +1,5 @@
 #include "alerte.h"
+#include "connection.h"
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDebug>
@@ -35,50 +36,77 @@ bool Alerte::existe(const QString &id)
     return false;
 }
 
-bool Alerte::ajouter()
+// Execute la requete et garde le message d'Oracle pour l'afficher a l'utilisateur
+static QString g_erreur;
+static bool executer(QSqlQuery &q)
+{
+    if (q.exec()) return true;
+    g_erreur = texteErreur(q.lastError());
+    qWarning() << "Alerte:" << g_erreur;
+    return false;
+}
+QString Alerte::derniereErreur() { return g_erreur; }
+
+// DATE_EMISSION / DATE_FIN sont des DATE : on lie des QDateTime (un texte donne ORA-01861)
+bool Alerte::enregistrer(const QString &sql)
 {
     QSqlQuery query;
-    query.prepare("INSERT INTO ALERTES (ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION) "
-                  "VALUES (:id, :type, :sev, :demis, :dfin, :st, :gouv, :statut, :desc)");
-    query.bindValue(":id", idAlerte);
+    query.prepare(sql);
     query.bindValue(":type", typeAlerte);
     query.bindValue(":sev", niveauSeverite);
-    query.bindValue(":demis", dateEmission.toString("yyyy-MM-dd hh:mm:ss"));
-    query.bindValue(":dfin", dateFin.toString("yyyy-MM-dd hh:mm:ss"));
-    query.bindValue(":st", idStation);
+    query.bindValue(":demis", dateEmission);
+    query.bindValue(":dfin", dateFin);
+    query.bindValue(":st", idStation.toInt());
     query.bindValue(":gouv", gouvernorat);
     query.bindValue(":statut", statut);
-    query.bindValue(":desc", description);
+    query.bindValue(":descr", description.left(500));
+    query.bindValue(":id", idAlerte);
+    return executer(query);
+}
 
-    if (!query.exec()) {
-        qWarning() << "Erreur ajout alerte:" << query.lastError().text();
-        return false;
-    }
-    return true;
+bool Alerte::ajouter()
+{
+    return enregistrer("INSERT INTO ALERTES (TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, "
+                       "GOUVERNORAT, STATUT, DESCRIPTION, ID_ALERTE) "
+                       "VALUES (:type, :sev, :demis, :dfin, :st, :gouv, :statut, :descr, :id)");
 }
 
 bool Alerte::modifier()
 {
-    QSqlQuery query;
-    query.prepare("UPDATE ALERTES SET TYPE_ALERTE = :type, NIVEAU_SEVERITE = :sev, "
-                  "DATE_EMISSION = :demis, DATE_FIN = :dfin, ID_STATION = :st, "
-                  "GOUVERNORAT = :gouv, STATUT = :statut, DESCRIPTION = :desc "
-                  "WHERE ID_ALERTE = :id");
-    query.bindValue(":id", idAlerte);
-    query.bindValue(":type", typeAlerte);
-    query.bindValue(":sev", niveauSeverite);
-    query.bindValue(":demis", dateEmission.toString("yyyy-MM-dd hh:mm:ss"));
-    query.bindValue(":dfin", dateFin.toString("yyyy-MM-dd hh:mm:ss"));
-    query.bindValue(":st", idStation);
-    query.bindValue(":gouv", gouvernorat);
-    query.bindValue(":statut", statut);
-    query.bindValue(":desc", description);
+    return enregistrer("UPDATE ALERTES SET TYPE_ALERTE = :type, NIVEAU_SEVERITE = :sev, DATE_EMISSION = :demis, "
+                       "DATE_FIN = :dfin, ID_STATION = :st, GOUVERNORAT = :gouv, STATUT = :statut, "
+                       "DESCRIPTION = :descr WHERE ID_ALERTE = :id");
+}
 
-    if (!query.exec()) {
-        qWarning() << "Erreur modification alerte:" << query.lastError().text();
-        return false;
-    }
-    return true;
+Alerte Alerte::charger(const QString &id)
+{
+    Alerte a;
+    QSqlQuery q;
+    q.prepare("SELECT TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, "
+              "DESCRIPTION FROM ALERTES WHERE ID_ALERTE = :id");
+    q.bindValue(":id", id);
+    if (executer(q) && q.next())
+        a = Alerte(id, q.value(0).toString(), q.value(1).toString(), q.value(2).toDateTime(), q.value(3).toDateTime(),
+                   QString::number(q.value(4).toInt()), q.value(5).toString(), q.value(6).toString(), q.value(7).toString());
+    return a;
+}
+
+// ALT-2026-001, ALT-2026-002... : le tirage au hasard entre 100 et 999 finissait par retomber sur un ID existant
+QString Alerte::prochainId()
+{
+    const QString prefixe = "ALT-" + QString::number(QDate::currentDate().year()) + "-";
+    QSqlQuery q;
+    q.prepare("SELECT NVL(MAX(TO_NUMBER(REGEXP_SUBSTR(ID_ALERTE, '[0-9]+$'))), 0) + 1 FROM ALERTES WHERE ID_ALERTE LIKE :p");
+    q.bindValue(":p", prefixe + "%");
+    const int n = executer(q) && q.next() ? q.value(0).toInt() : 1;
+    return prefixe + QString("%1").arg(n, 3, 10, QChar('0'));
+}
+
+void Alerte::expirer()
+{
+    QSqlQuery q;
+    q.prepare("UPDATE ALERTES SET STATUT = 'Expirée' WHERE STATUT = 'En cours' AND DATE_FIN < SYSDATE");
+    executer(q);
 }
 
 bool Alerte::mettreAJourSeverite(const QString &id, const QString &nouveauNiveau)
@@ -106,93 +134,42 @@ bool Alerte::archiver(const QString &id)
     return query.exec();
 }
 
-QSqlQueryModel* Alerte::afficher()
+// Une seule requete pour les tableaux et les exports : dates lisibles et nom de la station
+static const QString SELECTION =
+    "SELECT a.ID_ALERTE, a.TYPE_ALERTE, a.NIVEAU_SEVERITE, TO_CHAR(a.DATE_EMISSION, 'DD/MM/YYYY HH24:MI'), "
+    "TO_CHAR(a.DATE_FIN, 'DD/MM/YYYY HH24:MI'), NVL(s.NOM_STATION, 'Station inconnue'), a.GOUVERNORAT, a.STATUT, "
+    "a.DESCRIPTION FROM ALERTES a LEFT JOIN STATION s ON s.ID_STATION = a.ID_STATION";
+
+void Alerte::rechercher(QSqlQueryModel *model, const QString &terme, const QString &type, const QString &severite,
+                        const QString &statut, bool parSeverite)
 {
-    QSqlQueryModel *model = new QSqlQueryModel();
-    model->setQuery("SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION FROM ALERTES ORDER BY DATE_EMISSION DESC");
-
-    model->setHeaderData(0, Qt::Horizontal, "ID Alerte");
-    model->setHeaderData(1, Qt::Horizontal, "Type d'Alerte");
-    model->setHeaderData(2, Qt::Horizontal, "Sévérité");
-    model->setHeaderData(3, Qt::Horizontal, "Date Émission");
-    model->setHeaderData(4, Qt::Horizontal, "Date Fin");
-    model->setHeaderData(5, Qt::Horizontal, "Station Réf.");
-    model->setHeaderData(6, Qt::Horizontal, "Gouvernorat");
-    model->setHeaderData(7, Qt::Horizontal, "Statut");
-    model->setHeaderData(8, Qt::Horizontal, "Description");
-
-    return model;
-}
-
-QSqlQueryModel* Alerte::rechercher(const QString &terme, const QString &typeFiltre, const QString &severiteFiltre, const QString &statutFiltre)
-{
-    QSqlQueryModel *model = new QSqlQueryModel();
-    QString queryString = "SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION FROM ALERTES WHERE 1=1";
-
-    if (!terme.trimmed().isEmpty()) {
-        queryString += QString(" AND (ID_ALERTE LIKE '%%1%' OR GOUVERNORAT LIKE '%%1%' OR ID_STATION LIKE '%%1%' OR DESCRIPTION LIKE '%%1%')").arg(terme.trimmed());
-    }
-    if (typeFiltre != "Tous" && !typeFiltre.isEmpty()) {
-        queryString += QString(" AND TYPE_ALERTE = '%1'").arg(typeFiltre);
-    }
-    if (severiteFiltre != "Tous" && !severiteFiltre.isEmpty()) {
-        queryString += QString(" AND NIVEAU_SEVERITE = '%1'").arg(severiteFiltre);
-    }
-    if (statutFiltre != "Tous" && !statutFiltre.isEmpty()) {
-        queryString += QString(" AND STATUT = '%1'").arg(statutFiltre);
-    }
-
-    queryString += " ORDER BY DATE_EMISSION DESC";
-    model->setQuery(queryString);
-
-    model->setHeaderData(0, Qt::Horizontal, "ID Alerte");
-    model->setHeaderData(1, Qt::Horizontal, "Type d'Alerte");
-    model->setHeaderData(2, Qt::Horizontal, "Sévérité");
-    model->setHeaderData(3, Qt::Horizontal, "Date Émission");
-    model->setHeaderData(4, Qt::Horizontal, "Date Fin");
-    model->setHeaderData(5, Qt::Horizontal, "Station Réf.");
-    model->setHeaderData(6, Qt::Horizontal, "Gouvernorat");
-    model->setHeaderData(7, Qt::Horizontal, "Statut");
-    model->setHeaderData(8, Qt::Horizontal, "Description");
-
-    return model;
-}
-
-QSqlQueryModel* Alerte::trier(const QString &critere, const QString &ordre)
-{
-    QSqlQueryModel *model = new QSqlQueryModel();
-    QString queryString;
-
-    if (critere == "severite") {
-        // Ordre logique métier: Rouge > Orange > Jaune
-        if (ordre.toUpper() == "DESC" || ordre.toUpper() == "ROUGE_FIRST") {
-            queryString = "SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION "
-                          "FROM ALERTES ORDER BY CASE NIVEAU_SEVERITE "
-                          "WHEN 'Rouge' THEN 1 WHEN 'Orange' THEN 2 WHEN 'Jaune' THEN 3 ELSE 4 END ASC, DATE_EMISSION DESC";
-        } else {
-            queryString = "SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION "
-                          "FROM ALERTES ORDER BY CASE NIVEAU_SEVERITE "
-                          "WHEN 'Jaune' THEN 1 WHEN 'Orange' THEN 2 WHEN 'Rouge' THEN 3 ELSE 4 END ASC, DATE_EMISSION DESC";
+    QString sql = SELECTION + " WHERE 1 = 1";
+    QStringList valeurs;
+    const QString t = terme.trimmed();
+    if (!t.isEmpty()) {
+        QStringList champs;
+        for (const char *c : {"a.ID_ALERTE", "a.TYPE_ALERTE", "a.GOUVERNORAT", "s.NOM_STATION", "a.DESCRIPTION"}) {
+            champs << QString("UPPER(%1) LIKE UPPER(?)").arg(c);
+            valeurs << "%" + t + "%";
         }
-    } else if (critere == "date") {
-        queryString = QString("SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION "
-                              "FROM ALERTES ORDER BY DATE_EMISSION %1").arg(ordre);
-    } else {
-        queryString = "SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION FROM ALERTES ORDER BY DATE_EMISSION DESC";
+        sql += " AND (" + champs.join(" OR ") + ")";
     }
+    if (!type.isEmpty())     { sql += " AND a.TYPE_ALERTE = ?";     valeurs << type; }
+    if (!severite.isEmpty()) { sql += " AND a.NIVEAU_SEVERITE = ?"; valeurs << severite; }
+    if (!statut.isEmpty())   { sql += " AND a.STATUT = ?";          valeurs << statut; }
+    sql += " ORDER BY ";
+    if (parSeverite)
+        sql += "CASE a.NIVEAU_SEVERITE WHEN 'Rouge' THEN 1 WHEN 'Orange' THEN 2 WHEN 'Jaune' THEN 3 ELSE 4 END, ";
+    sql += "a.DATE_EMISSION DESC";
 
-    model->setQuery(queryString);
-    model->setHeaderData(0, Qt::Horizontal, "ID Alerte");
-    model->setHeaderData(1, Qt::Horizontal, "Type d'Alerte");
-    model->setHeaderData(2, Qt::Horizontal, "Sévérité");
-    model->setHeaderData(3, Qt::Horizontal, "Date Émission");
-    model->setHeaderData(4, Qt::Horizontal, "Date Fin");
-    model->setHeaderData(5, Qt::Horizontal, "Station Réf.");
-    model->setHeaderData(6, Qt::Horizontal, "Gouvernorat");
-    model->setHeaderData(7, Qt::Horizontal, "Statut");
-    model->setHeaderData(8, Qt::Horizontal, "Description");
-
-    return model;
+    QSqlQuery q;
+    q.prepare(sql);
+    for (const QString &v : valeurs) q.addBindValue(v);
+    executer(q);
+    model->setQuery(std::move(q));
+    while (model->canFetchMore()) model->fetchMore();
+    const QStringList titres = {"N°", "Type", "Sévérité", "Émission", "Fin", "Station", "Gouvernorat", "Statut", "Description"};
+    for (int c = 0; c < titres.size(); ++c) model->setHeaderData(c, Qt::Horizontal, titres[c]);
 }
 
 bool Alerte::exporterTXT(const QString &cheminFichier)
@@ -209,7 +186,7 @@ bool Alerte::exporterTXT(const QString &cheminFichier)
     out << "       Date d'exportation : " << QDateTime::currentDateTime().toString("dd/MM/yyyy hh:mm:ss") << "\n";
     out << "========================================================================================\n\n";
 
-    QSqlQuery query("SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION FROM ALERTES ORDER BY DATE_EMISSION DESC");
+    QSqlQuery query(SELECTION + " ORDER BY a.DATE_EMISSION DESC");
 
     int count = 0;
     while (query.next()) {
@@ -232,9 +209,10 @@ bool Alerte::exporterTXT(const QString &cheminFichier)
 
 bool Alerte::exporterPDF(const QString &cheminFichier, const QString &utilisateur)
 {
-    QPrinter printer(QPrinter::HighResolution);
+    QPrinter printer(QPrinter::ScreenResolution);   // en haute resolution, les px du HTML etaient microscopiques
     printer.setOutputFormat(QPrinter::PdfFormat);
     printer.setOutputFileName(cheminFichier);
+    printer.setPageSize(QPageSize(QPageSize::A4));
     printer.setPageOrientation(QPageLayout::Landscape);
 
     QString html;
@@ -257,13 +235,13 @@ bool Alerte::exporterPDF(const QString &cheminFichier, const QString &utilisateu
 
     html += "<div class='header'>";
     html += "<div class='title'>SMART WEATHER MANAGEMENT</div>";
-    html += "<div class='subtitle'>Direction de la Vigilance & des Alertes Météorologiques — Module 4</div>";
+    html += "<div class='subtitle'>Direction de la Vigilance &amp; des Alertes Météorologiques — Module 4</div>";
     html += "</div>";
 
     html += "<div class='meta-box'>";
     html += "<b>Date d'édition :</b> " + QDateTime::currentDateTime().toString("dd/MM/yyyy à hh:mm:ss") + " | ";
     html += "<b>Émis par :</b> " + utilisateur + " | ";
-    html += "<b>Usage :</b> Archivage réglementaire & Protection Civile";
+    html += "<b>Usage :</b> Archivage réglementaire &amp; Protection Civile";
     html += "</div>";
 
     html += "<table>";
@@ -279,7 +257,7 @@ bool Alerte::exporterPDF(const QString &cheminFichier, const QString &utilisateu
     html += "<th>Description</th>";
     html += "</tr></thead><tbody>";
 
-    QSqlQuery query("SELECT ID_ALERTE, TYPE_ALERTE, NIVEAU_SEVERITE, DATE_EMISSION, DATE_FIN, ID_STATION, GOUVERNORAT, STATUT, DESCRIPTION FROM ALERTES ORDER BY DATE_EMISSION DESC");
+    QSqlQuery query(SELECTION + " ORDER BY a.DATE_EMISSION DESC");
 
     int rowCount = 0;
     while (query.next()) {
@@ -295,10 +273,10 @@ bool Alerte::exporterPDF(const QString &cheminFichier, const QString &utilisateu
         html += QString("<td><span class='%1'>%2</span></td>").arg(badgeClass, sev);
         html += QString("<td>%1</td>").arg(query.value(3).toString());
         html += QString("<td>%1</td>").arg(query.value(4).toString());
-        html += QString("<td>%1</td>").arg(query.value(5).toString());
+        html += QString("<td>%1</td>").arg(query.value(5).toString().toHtmlEscaped());
         html += QString("<td>%1</td>").arg(query.value(6).toString());
         html += QString("<td>%1</td>").arg(query.value(7).toString());
-        html += QString("<td>%1</td>").arg(query.value(8).toString());
+        html += QString("<td>%1</td>").arg(query.value(8).toString().toHtmlEscaped());
         html += "</tr>";
     }
 
@@ -307,6 +285,7 @@ bool Alerte::exporterPDF(const QString &cheminFichier, const QString &utilisateu
     html += "</body></html>";
 
     QTextDocument doc;
+    doc.setPageSize(printer.pageLayout().paintRectPixels(printer.resolution()).size());
     doc.setHtml(html);
     doc.print(&printer);
 
@@ -327,21 +306,15 @@ QMap<QString, int> Alerte::statistiquesParGouvernorat(int annee)
         }
     }
 
-    // Si aucune alerte sur l'année spécifique, fallback global
-    if (stats.isEmpty()) {
-        QSqlQuery fallback("SELECT GOUVERNORAT, COUNT(*) FROM ALERTES GROUP BY GOUVERNORAT ORDER BY COUNT(*) DESC");
-        while (fallback.next()) {
-            stats.insert(fallback.value(0).toString(), fallback.value(1).toInt());
-        }
-    }
-
     return stats;
 }
 
-QMap<QString, int> Alerte::statistiquesParSeverite()
+QMap<QString, int> Alerte::statistiquesParSeverite(int annee)
 {
     QMap<QString, int> stats;
-    QSqlQuery query("SELECT NIVEAU_SEVERITE, COUNT(*) FROM ALERTES GROUP BY NIVEAU_SEVERITE");
+    QSqlQuery query("SELECT NIVEAU_SEVERITE, COUNT(*) FROM ALERTES "
+                    + (annee ? QString("WHERE EXTRACT(YEAR FROM DATE_EMISSION) = %1 ").arg(annee) : QString())
+                    + "GROUP BY NIVEAU_SEVERITE");
     while (query.next()) {
         stats.insert(query.value(0).toString(), query.value(1).toInt());
     }
