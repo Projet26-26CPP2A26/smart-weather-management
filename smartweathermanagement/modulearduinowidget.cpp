@@ -335,6 +335,10 @@ void ModuleArduinoWidget::onConnecterClicked()
             m_lblStatut->setText("🟢 Connecté à " + port);
             m_lblStatut->setStyleSheet("color: #16A34A; font-weight: bold;");
             m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] Connexion série établie sur " + port);
+        } else if (res == 1) {
+            m_lblStatut->setText("⚠️ " + port + " occupé (fermez Arduino Serial Monitor)");
+            m_lblStatut->setStyleSheet("color: #DC2626; font-weight: bold;");
+            m_logSerial->append("[" + QDateTime::currentDateTime().toString("HH:mm:ss") + "] ⚠️ Impossible d'ouvrir " + port + " : port occupé par un autre programme (ex: Moniteur Série Arduino IDE).");
         } else {
             m_lblStatut->setText("🟡 Mode Démo / Autonome");
             m_lblStatut->setStyleSheet("color: #D97706; font-weight: bold;");
@@ -370,10 +374,16 @@ void ModuleArduinoWidget::onLigneRecue(const QString &ligne)
         mettreAJourJauges(temp, hum, pluie, gel);
 
         // 2. Persistance en Base de Données (Condition essentielle Note A)
-        m_station->enregistrerReleve(temp, hum, pluie, gel);
-        m_lblDbStatus->setText(QString("💾 <b>Dernier relevé enregistré en BD :</b> %1°C, %2% hum à %3")
-                                   .arg(temp, 0, 'f', 1).arg(hum, 0, 'f', 1)
-                                   .arg(QDateTime::currentDateTime().toString("HH:mm:ss")));
+        if (m_station->enregistrerReleve(temp, hum, pluie, gel)) {
+            m_lblDbStatus->setText(QString("💾 <b>Dernier relevé enregistré en BD :</b> %1°C, %2% hum à %3")
+                                       .arg(temp, 0, 'f', 1).arg(hum, 0, 'f', 1)
+                                       .arg(QDateTime::currentDateTime().toString("HH:mm:ss")));
+            m_lblDbStatus->setStyleSheet("color: #065F46; font-size: 9.5pt;");
+            rafraichirTableau();
+        } else {
+            m_lblDbStatus->setText("⚠️ <b>Erreur BD :</b> " + m_station->lastError());
+            m_lblDbStatus->setStyleSheet("color: #DC2626; font-size: 9pt;");
+        }
 
         // 3. Évaluation automatique des alertes & Déclenchement Output
         evaluerEtAlerte(temp, hum, pluie, gel);

@@ -49,8 +49,11 @@ public:
     double seuilHumMin   =  20.0;  // %   → alerte sécheresse
     int    seuilPluieMax =  700;   // ADC → alerte pluie forte (sur 1023)
 
+    QString lastError() const { return m_lastError; }
+
 private:
     QString m_stationId;
+    mutable QString m_lastError;
     static bool tableExiste(const QString &nom);
 };
 

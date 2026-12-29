@@ -25,13 +25,6 @@
       "attrs": { "label": "Capteur Pluie", "value": "120" }
     },
     {
-      "type": "wokwi-lcd1602",
-      "id": "lcd1",
-      "top": -100,
-      "left": 500,
-      "attrs": { "address": "0x27" }
-    },
-    {
       "type": "wokwi-led",
       "id": "ledV",
       "top": 20,
@@ -90,11 +83,6 @@
     ["uno:5V",     "pot1:VCC",   "red",    []],
     ["uno:A0",     "pot1:SIG",   "orange", []],
 
-    ["uno:GND.3",  "lcd1:GND",   "black",  []],
-    ["uno:5V",     "lcd1:VCC",   "red",    []],
-    ["uno:A4",     "lcd1:SDA",   "blue",   []],
-    ["uno:A5",     "lcd1:SCL",   "green",  []],
-
     ["uno:8",      "r1:1",       "green",  []],
     ["r1:2",       "ledV:A",     "green",  []],
     ["ledV:K",     "uno:GND.4",  "black",  []],
@@ -112,8 +100,7 @@
   ],
   "dependencies": {
     "sketch.ino": {
-      "DHT sensor library": "1.4.4",
-      "LiquidCrystal I2C": "1.1.4"
+      "DHT sensor library": "1.4.4"
     }
   }
 }
