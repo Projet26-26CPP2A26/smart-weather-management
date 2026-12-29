@@ -183,36 +183,85 @@ bool StationMeteo::synchroniserAlertes(const ReleverMeteo &r, bool simulation)
         {"Gel", r.gelDetecte, !r.gelDetecte, "Orange", QString("gel détecté, température %1 °C").arg(r.temperature, 0, 'f', 1)}};
 
     bool ok = true;
-    for (const auto &x : risques) {
-        if (x.depasse) {
-            QSqlQuery q;
-            q.prepare("SELECT COUNT(*) FROM ALERTES WHERE ID_STATION = ? AND TYPE_ALERTE = ? AND STATUT = 'En cours' "
-                      "AND DATE_FIN >= SYSDATE AND (DESCRIPTION IS NULL OR DESCRIPTION NOT LIKE ?)");
-            q.addBindValue(idStation);
-            q.addBindValue(QString(x.type));
-            q.addBindValue(simulation ? QString("-") : QString("Station Arduino (simulation)%"));   // une simulation ne masque pas un vrai danger
-            if (!q.exec() || !q.next()) { m_lastError = texteErreur(q.lastError()); ok = false; continue; }
-            if (q.value(0).toInt() > 0) continue;
-            q.finish();
-            QSqlQuery g;
-            g.prepare("SELECT GOUVERNORAT FROM STATION WHERE ID_STATION = ?");
-            g.addBindValue(idStation);
-            const QString gouvernorat = g.exec() && g.next() ? g.value(0).toString() : QString();
-            const QDateTime maintenant = QDateTime::currentDateTime();
-            Alerte a(Alerte::prochainId(), x.type, x.severite, maintenant, maintenant.addDays(1),
-                     QString::number(idStation), gouvernorat, "En cours", source + " : " + x.detail);
-            if (!a.ajouter()) { m_lastError = Alerte::derniereErreur(); ok = false; }
-        } else if (x.normal) {                  // ne ferme que ses propres alertes, jamais celles saisies a la main
-            QSqlQuery q;
-            q.prepare("UPDATE ALERTES SET STATUT = 'Expirée', DATE_FIN = SYSDATE WHERE ID_STATION = ? AND TYPE_ALERTE = ? "
-                      "AND STATUT = 'En cours' AND DESCRIPTION LIKE ?");
-            q.addBindValue(idStation);
-            q.addBindValue(QString(x.type));
-            q.addBindValue(simulation ? source + "%" : QString("Station Arduino%"));   // une vraie mesure normale ferme aussi les simulations
-            if (!q.exec()) { m_lastError = texteErreur(q.lastError()); ok = false; }
-        }
-    }
+    for (const auto &x : risques)
+        ok = tenirAlerte("Station Arduino", simulation, x.type, x.depasse, x.normal, x.severite, x.detail) && ok;
     return ok;
+}
+
+// ── Une alerte par type et par station, pour toutes les cartes ───────────────
+bool StationMeteo::tenirAlerte(const QString &carte, bool simulation, const QString &type, bool depasse, bool normal,
+                               const QString &severite, const QString &detail)
+{
+    const QString source = simulation ? carte + " (simulation)" : carte;
+    auto lancer = [this](QSqlQuery &q) {
+        if (q.exec()) return true;
+        m_lastError = texteErreur(q.lastError());
+        return false;
+    };
+    if (depasse) {
+        QSqlQuery q;                            // le danger augmente : relever la severite de sa propre alerte
+        q.prepare("UPDATE ALERTES SET NIVEAU_SEVERITE = ?, DESCRIPTION = ? WHERE ID_STATION = ? AND TYPE_ALERTE = ? "
+                  "AND STATUT = 'En cours' AND DATE_FIN >= SYSDATE AND DESCRIPTION LIKE ? "
+                  "AND INSTR('Jaune Orange Rouge', NIVEAU_SEVERITE) < INSTR('Jaune Orange Rouge', ?)");
+        q.addBindValue(severite);
+        q.addBindValue(source + " : " + detail);
+        q.addBindValue(idStation);
+        q.addBindValue(type);
+        q.addBindValue(source + " : %");
+        q.addBindValue(severite);
+        if (!lancer(q)) return false;
+
+        q.prepare("SELECT COUNT(*) FROM ALERTES WHERE ID_STATION = ? AND TYPE_ALERTE = ? AND STATUT = 'En cours' "
+                  "AND DATE_FIN >= SYSDATE AND (DESCRIPTION IS NULL OR DESCRIPTION NOT LIKE ?)");
+        q.addBindValue(idStation);
+        q.addBindValue(type);
+        q.addBindValue(simulation ? QString("-") : QString("Station % (simulation)%"));   // une simulation ne masque pas un vrai danger
+        if (!lancer(q) || !q.next()) return false;
+        if (q.value(0).toInt() > 0) return true;
+        q.finish();
+        QSqlQuery g;
+        g.prepare("SELECT GOUVERNORAT FROM STATION WHERE ID_STATION = ?");
+        g.addBindValue(idStation);
+        const QString gouvernorat = g.exec() && g.next() ? g.value(0).toString() : QString();
+        const QDateTime maintenant = QDateTime::currentDateTime();
+        Alerte a(Alerte::prochainId(), type, severite, maintenant, maintenant.addDays(1), QString::number(idStation),
+                 gouvernorat, "En cours", source + " : " + detail);
+        if (a.ajouter()) return true;
+        m_lastError = Alerte::derniereErreur();
+        return false;
+    }
+    if (!normal) return true;
+    QSqlQuery q;                                // ne ferme que ses propres alertes, jamais celles d'une autre carte ou saisies a la main
+    q.prepare("UPDATE ALERTES SET STATUT = 'Expirée', DATE_FIN = SYSDATE WHERE ID_STATION = ? AND TYPE_ALERTE = ? "
+              "AND STATUT = 'En cours' AND DESCRIPTION LIKE ?");
+    q.addBindValue(idStation);
+    q.addBindValue(type);
+    q.addBindValue(source + "%");               // une vraie mesure normale ferme aussi les simulations
+    return lancer(q);
+}
+
+// ── Station vent et pluie (Yassine et Aws) ───────────────────────────────────
+bool StationMeteo::enregistrerVentPluie(double vent, double pluie)
+{
+    QSqlQuery q;                                // meme numerotation (MAX + 1) que enregistrerReleve
+    q.prepare("INSERT INTO RELEVE_METEO (ID_RELEVE, ID_STATION, HORODATAGE, VITESSE_VENT, PRECIPITATION, MODE_COLLECTE) "
+              "VALUES ((SELECT NVL(MAX(ID_RELEVE), 0) + 1 FROM RELEVE_METEO), ?, ?, ?, ?, 'Automatique')");
+    q.addBindValue(idStation);
+    q.addBindValue(QDateTime::currentDateTime());
+    q.addBindValue(vent);
+    q.addBindValue(pluie);
+    if (q.exec()) return true;
+    m_lastError = texteErreur(q.lastError());
+    return false;
+}
+
+void StationMeteo::afficherVentPluie(QSqlQueryModel *model, int station)
+{
+    model->setQuery(QString("SELECT * FROM (SELECT TO_CHAR(HORODATAGE, 'DD/MM/YYYY HH24:MI:SS'), VITESSE_VENT, PRECIPITATION "
+                            "FROM RELEVE_METEO WHERE ID_STATION = %1 AND TEMPERATURE IS NULL AND VITESSE_VENT IS NOT NULL "
+                            "ORDER BY HORODATAGE DESC, ID_RELEVE DESC) WHERE ROWNUM <= 30").arg(station));
+    const QStringList titres = {"Date et heure", "Vent (km/h)", "Pluie (mm)"};
+    for (int c = 0; c < titres.size(); ++c) model->setHeaderData(c, Qt::Horizontal, titres[c]);
 }
 
 // ── Parsing d'une ligne série ─────────────────────────────────────────────────

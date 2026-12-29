@@ -1,0 +1,8 @@
+# Wokwi for VS Code : simulation de la station + port serie expose en TCP pour Qt
+[wokwi]
+version = 1
+# Fichiers generes par Arduino IDE 2 : Croquis -> "Exporter les binaires compiles"
+firmware = 'build/arduino.avr.uno/station_vent_pluie.ino.hex'
+elf      = 'build/arduino.avr.uno/station_vent_pluie.ino.elf'
+# Le port serie de l'Arduino simule est accessible sur localhost:4000 (MeteoApp s'y connecte)
+rfc2217ServerPort = 4000

@@ -8,6 +8,11 @@
 #include "modulearduinowidget.h"
 #include "equipementwindow.h"
 #include "terrainwidget.h"
+#include "ventpluiewidget.h"
+#include "releveswidget.h"
+#include "stationswidget.h"
+#include "attestationdialog.h"
+#include "maintenance_window.h"
 #include "uicommun.h"
 #include <QCalendarWidget>
 #include <QComboBox>
@@ -360,6 +365,7 @@ bool smartweather::initDb()
     initEmployes();
     initTablesMetiers();
     StationMeteo::initialiserTables();
+    AttestationDialog::initialiserTable();
     return true;
 }
 
@@ -648,6 +654,7 @@ void smartweather::seConnecter()
     if (m_moduleAlertes)
         m_moduleAlertes->setUtilisateur(m_user, m_role);
 
+    m_maintenance->setRoleConnexion(m_role);
     m_root->setCurrentIndex(1);
     allerPage(0);
 }
@@ -678,10 +685,10 @@ QWidget *smartweather::buildShell()
     m_pages = new QStackedWidget;
     m_pages->addWidget(buildDashboardPage());
     m_pages->addWidget(buildEmployesPage());
-    m_stations = new QSqlQueryModel(this);
-    m_pages->addWidget(buildPageTable("Réseau de stations", m_stations, 1, {5, 9}, {0, 4}));
-    m_releves = new QSqlQueryModel(this);
-    m_pages->addWidget(buildPageTable("200 derniers relevés, toutes stations", m_releves, 2, {}, {0}));
+    m_stations = new StationsWidget;
+    m_pages->addWidget(m_stations);
+    m_releves = new RelevesWidget;
+    m_pages->addWidget(m_releves);
     // Pages hautes : defilement plutot qu'une fenetre qui deborde de l'ecran
     auto defiler = [this](QWidget *page) {
         auto *z = new QScrollArea;
@@ -698,6 +705,10 @@ QWidget *smartweather::buildShell()
     m_pages->addWidget(m_equipements);
     m_terrain = new TerrainWidget;
     m_pages->addWidget(m_terrain);
+    m_ventPluie = new VentPluieWidget;
+    defiler(m_ventPluie);
+    m_maintenance = new MaintenanceWindow;
+    defiler(m_maintenance);
     cl->addWidget(m_pages, 1);
 
     h->addWidget(contenu, 1);
@@ -723,7 +734,7 @@ QWidget *smartweather::buildSidebar()
 
     const QStringList noms = {"Tableau de bord", "Employés", "Stations",
                               "Relevés météo", "Alertes && Prédictions",
-                              "Station Arduino", "Équipements", "Terrain RFID"};
+                              "Station Arduino", "Équipements", "Terrain RFID", "Station vent && pluie", "Maintenance"};
     for (int i = 0; i < noms.size(); ++i) {
         auto *b = new QPushButton(noms[i]);
         b->setObjectName("nav");
@@ -788,54 +799,25 @@ QWidget *smartweather::buildHeader()
 }
 
 // Page de consultation : une carte avec un tableau (memes reglages que Equipements et Terrain)
-QWidget *smartweather::buildPageTable(const QString &titre, QSqlQueryModel *modele, int colonneEtiree,
-                                      const QList<int> &pastilles, const QSet<int> &cachees)
-{
-    auto *page = new QWidget;
-    auto *l = new QVBoxLayout(page);
-    l->setContentsMargins(0, 0, 8, 8);
-    l->addWidget(makeCard(nouvelleTable(modele, colonneEtiree, pastilles, cachees), titre));
-    return page;
-}
-
-// Une ligne par station, reliee aux autres modules : equipements, interventions, alertes, derniere mesure
-void smartweather::chargerStations()
-{
-    m_stations->setQuery(
-        "SELECT s.ID_STATION, s.NOM_STATION, s.TYPE_STATION, s.GOUVERNORAT, s.ALTITUDE, s.STATUT, "
-        "(SELECT COUNT(*) FROM EQUIPEMENT e WHERE e.ID_STATION = s.ID_STATION), "
-        "(SELECT COUNT(*) FROM EQUIPEMENT e WHERE e.ID_STATION = s.ID_STATION AND e.STATUT = 'En panne'), "
-        "(SELECT COUNT(*) FROM INTERVENTION i WHERE i.ID_STATION = s.ID_STATION AND i.ARCHIVE = 0 "
-        "  AND i.STATUT IN ('Planifiée', 'En cours')), "
-        "(SELECT MIN(a.NIVEAU_SEVERITE) KEEP (DENSE_RANK FIRST ORDER BY CASE a.NIVEAU_SEVERITE WHEN 'Rouge' THEN 1 "
-        "  WHEN 'Orange' THEN 2 ELSE 3 END) FROM ALERTES a WHERE a.ID_STATION = s.ID_STATION AND a.STATUT = 'En cours' "
-        "  AND a.DATE_FIN >= SYSDATE), "
-        "(SELECT MAX(r.TEMPERATURE) KEEP (DENSE_RANK LAST ORDER BY r.HORODATAGE, r.ID_RELEVE) || ' °C · ' "
-        "  || TO_CHAR(MAX(r.HORODATAGE), 'DD/MM HH24:MI') FROM RELEVE_METEO r WHERE r.ID_STATION = s.ID_STATION "
-        "  HAVING COUNT(*) > 0) "
-        "FROM STATION s ORDER BY s.NOM_STATION");
-    const QStringList titres = {"N°", "Station", "Type", "Gouvernorat", "Alt. (m)", "Statut", "Équip.", "En panne",
-                                "Interv.", "Alerte", "Dernière mesure"};
-    for (int c = 0; c < titres.size(); ++c) m_stations->setHeaderData(c, Qt::Horizontal, titres[c]);
-}
-
 void smartweather::allerPage(int index)
 {
     static const QStringList titres = {"Tableau de bord", "Gestion des employés", "Gestion des stations",
                                        "Relevés météo", "Alertes & prédictions",
                                        "Station Météo Arduino & Télémétrie", "Gestion des équipements",
-                                       "Terrain : badge RFID & coffret"};
+                                       "Terrain : badge RFID & coffret", "Station vent & pluie", "Maintenance & interventions"};
     if (index < 0 || index >= m_pages->count()) return;
     m_pages->setCurrentIndex(index);
     m_titrePage->setText(titres.value(index));
     m_nav.value(index)->setChecked(true);
     if (index == 0) rafraichirDashboard();
     if (index == 1) charger();
-    if (index == 2) chargerStations();
-    if (index == 3) StationMeteo::afficherReleves(m_releves, 200);
+    if (index == 2) m_stations->rafraichir();
+    if (index == 3) m_releves->rafraichir();
     if (index == 4) m_moduleAlertes->rafraichirDonnees();
     if (index == 6) m_equipements->refreshData();
     if (index == 7) m_terrain->refreshData();
+    if (index == 8) m_ventPluie->rafraichirDonnees();
+    if (index == 9) m_maintenance->reload();
 }
 
 void smartweather::rechercheGlobale()
@@ -986,7 +968,7 @@ void smartweather::rafraichirDashboard()
         element(scalaire("SELECT COUNT(*) FROM INTERVENTION WHERE STATUT IN ('Planifiée', 'En cours') AND ARCHIVE = 0"),
                 "intervention(s) ouverte(s)", "#E65100")};
     QSqlQuery mesure("SELECT * FROM (SELECT s.NOM_STATION, r.TEMPERATURE, r.HUMIDITE, TO_CHAR(r.HORODATAGE, 'DD/MM HH24:MI') "
-                     "FROM RELEVE_METEO r JOIN STATION s ON s.ID_STATION = r.ID_STATION ORDER BY r.HORODATAGE DESC, r.ID_RELEVE DESC) WHERE ROWNUM = 1");
+                     "FROM RELEVE_METEO r JOIN STATION s ON s.ID_STATION = r.ID_STATION WHERE r.TEMPERATURE IS NOT NULL ORDER BY r.HORODATAGE DESC, r.ID_RELEVE DESC) WHERE ROWNUM = 1");
     if (mesure.next())
         situation << QString("Dernière mesure : <b>%1 °C, %2 %</b> à %3 (%4)")
                          .arg(QLocale(QLocale::French).toString(mesure.value(1).toDouble(), 'f', 1), mesure.value(2).toString(),
